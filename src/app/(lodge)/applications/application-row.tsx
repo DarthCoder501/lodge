@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import type { ApplicationFixture } from "../../../fixtures/applications.ts";
+import type { DeskApplication } from "../../../lodge/store.ts";
 
 export function ApplicationRow({
   application,
@@ -8,7 +8,7 @@ export function ApplicationRow({
   onReview,
   reviewRef,
 }: {
-  application: ApplicationFixture;
+  application: DeskApplication;
   pinned: boolean;
   onPin: () => void;
   onReview?: () => void;
@@ -29,9 +29,16 @@ export function ApplicationRow({
       <div className="identity">
         <p className="role">{application.role}</p>
         <p className="meta">
-          {application.company} · {application.event} · {application.mailbox}
+          {[
+            application.company,
+            application.cycle,
+            application.event,
+            application.mailbox,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
-        {application.stageUnchanged ? (
+        {application.needsReview ? (
           <p className="unchanged">Stage unchanged</p>
         ) : null}
       </div>

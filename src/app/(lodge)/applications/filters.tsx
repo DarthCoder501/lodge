@@ -1,117 +1,93 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { Desk, DeskApplication } from "../../../lodge/store.ts";
+import { reviewStages, stageIndex } from "../../../lodge/stages.ts";
 import {
-  applications,
-  recognizedNotice,
-  reviewPrompt,
-  reviewStages,
-  showsApplications,
-  stageIndex,
-  syncLine,
-  withReviews,
-  type ApplicationFixture,
-  type DeskStatus,
-  type ReviewFrame,
-  type ReviewSave,
-} from "../../../fixtures/applications.ts";
+  confirmStageAction,
+  keepStageAction,
+  setPinAction,
+} from "../actions.ts";
 import { ApplicationRow } from "./application-row.tsx";
-import { readReviews, reviewKey, ReviewSheet } from "./review-wheel.tsx";
+import { ReviewSheet } from "./review-wheel.tsx";
 import { SyncStatus } from "./sync-status.tsx";
 import { WhatsNew } from "./whats-new.tsx";
 
-const filters = [
-  { id: "all", label: "All" },
-  { id: "since", label: "Since last visit" },
-  { id: "pinned", label: "Pinned" },
-] as const;
-
-type FilterId = (typeof filters)[number]["id"];
-
-function pinKey(email: string) {
-  return `lodge-application-pins:${email}`;
-}
-
-function readPins(email: string): string[] {
-  try {
-    const parsed = JSON.parse(
-      sessionStorage.getItem(pinKey(email)) ?? "[]",
-    ) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((id) => typeof id === "string");
-  } catch {
-    return [];
-  }
-}
-
-function visibleApplications(
-  items: ApplicationFixture[],
-  filter: FilterId,
-  pins: string[],
-): ApplicationFixture[] {
-  if (filter === "since") return items.filter((item) => item.fresh);
-  if (filter === "pinned")
-    return items.filter((item) => pins.includes(item.id));
-  return items;
-}
-
-export function ApplicationsDesk({
-  email,
-  entered,
-  review,
-  status,
-}: {
-  email: string;
-  entered: boolean;
-  review: ReviewFrame | null;
-  status: DeskStatus;
-}) {
-  const saving =
-    review === "saving-confirm"
-      ? "confirm"
-      : review === "saving-not-a-move"
-        ? "stay"
-        : null;
-  const [filter, setFilter] = useState<FilterId>("all");
-  const [open, setOpen] = useState(false);
-  const [reviewOpen, setReviewOpen] = useState(saving !== null);
-  const [index, setIndex] = useState(
-    review === "saving-not-a-move"
-      ? stageIndex("applied")
-      : stageIndex(reviewPrompt.suggested),
-  );
-  const [saves, setSaves] = useState<Record<string, ReviewSave> | null>(
-    saving !== null || review === "recognized" ? {} : null,
-  );
-  const [pins, setPins] = useState<string[] | null>(null);
-  const openButton = useRef<HTMLButtonElement>(null);
-  const reviewButton = useRef<HTMLButtonElement>(null);
-  const pinned = pins ?? [];
-  const saved = saves ?? {};
-  const rows = withReviews(applications, saved);
-  const prompt = rows.find((item) => item.id === reviewPrompt.id);
-  const changes = applications.filter((item) => item.fresh);
-  const listed = showsApplications(status);
-  const home = status === "ready";
-
+function AlertPing({ pings }: { pings: { id: string; title: string }[] }) {
   useEffect(() => {
-    setPins(readPins(email));
-  }, [email]);
-
-  useEffect(() => {
-    if (review === "saving-confirm" || review === "saving-not-a-move") {
-      setSaves({});
-      setReviewOpen(true);
-      setIndex(
-        review === "saving-not-a-move"
-          ? stageIndex("applied")
-          : stageIndex(reviewPrompt.suggested),
-      );
+    if (pings.length === 0) return;
+    if (
+      typeof Notification === "undefined" ||
+      Notification.permission !== "granted"
+    ) {
       return;
     }
-    setReviewOpen(false);
-    setSaves(review === "recognized" ? {} : readReviews(email));
-  }, [email, review]);
+    for (const ping of pings) {
+      const key = `lodge-ping:${ping.id}`;
+      if (sessionStorage.getItem(key)) continue;
+      sessionStorage.setItem(key, "1");
+      new Notification(ping.title);
+    }
+  }, [pings]);
+  return null;
+}
+
+function SyncRefresh() {
+  const router = useRouter();
+  useEffect(() => {
+    const timer = window.setInterval(() => router.refresh(), 3000);
+    return () => window.clearInterval(timer);
+  }, [router]);
+  return null;
+}
+
+function cycleRank(label: string): number {
+  const match = label.match(/^(Fall|Winter\/Spring|Summer) (\d{4})$/);
+  if (!match) return 99999;
+  const season = match[1] === "Fall" ? 0 : match[1] === "Winter/Spring" ? 1 : 2;
+  return Number(match[2]) * 10 + season;
+}
+
+function filterButtons(items: DeskApplication[]) {
+  const cycles = [
+    ...new Set(items.flatMap((item) => (item.cycle ? [item.cycle] : []))),
+  ].sort((a, b) => cycleRank(a) - cycleRank(b));
+  return [
+    { id: "all", label: "All" },
+    ...cycles.map((cycle) => ({ id: `cycle:${cycle}`, label: cycle })),
+    { id: "since", label: "Since last visit" },
+    { id: "pinned", label: "Pinned" },
+  ];
+}
+
+function listed(status: Desk["status"], count: number) {
+  if (count === 0) return false;
+  return (
+    status === "ready" ||
+    status === "running" ||
+    status === "finished" ||
+    status === "failed"
+  );
+}
+
+export function ApplicationsDesk({ desk }: { desk: Desk }) {
+  const [items, setItems] = useState(desk.items);
+  const [filter, setFilter] = useState("all");
+  const [open, setOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [saving, setSaving] = useState<"confirm" | "stay" | null>(null);
+  const [stayNotice, setStayNotice] = useState<string | null>(null);
+  const [index, setIndex] = useState(0);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const prompt = items.find((item) => item.needsReview) ?? null;
+  const showList = listed(desk.status, items.length);
+  const changes = items.filter((item) => item.fresh);
+
+  useEffect(() => {
+    setItems(desk.items);
+  }, [desk.items]);
 
   const reviewWasOpen = useRef(false);
   useEffect(() => {
@@ -125,14 +101,42 @@ export function ApplicationsDesk({
   }
 
   function closeReview() {
+    if (saving) return;
     setReviewOpen(false);
   }
 
-  function writeReview(save: ReviewSave) {
-    const next = { ...(saves ?? readReviews(email)), [reviewPrompt.id]: save };
-    // shortcut: this tab only, until review has a spec
-    sessionStorage.setItem(reviewKey(email), JSON.stringify(next));
-    setSaves(next);
+  async function writeReview(kind: "confirm" | "stay") {
+    if (!prompt || saving) return;
+    setSaving(kind);
+    const stage = reviewStages[index];
+    if (kind === "confirm" && stage) {
+      await confirmStageAction(prompt.id, stage.id);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === prompt.id
+            ? {
+                ...item,
+                stage: stage.id,
+                stageLabel: stage.label,
+                event: "Stage confirmed by you",
+                time: "Just now",
+                needsReview: false,
+              }
+            : item,
+        ),
+      );
+    } else {
+      await keepStageAction(prompt.id);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === prompt.id ? { ...item, needsReview: false } : item,
+        ),
+      );
+      setStayNotice(
+        `Not a move. ${prompt.company} stays ${prompt.stageLabel}.`,
+      );
+    }
+    setSaving(null);
     setReviewOpen(false);
   }
 
@@ -145,32 +149,47 @@ export function ApplicationsDesk({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, reviewOpen]);
+  }, [open, reviewOpen, saving]);
 
-  function togglePin(id: string) {
-    setPins((current) => {
-      const base = current ?? readPins(email);
-      const next = base.includes(id)
-        ? base.filter((item) => item !== id)
-        : [...base, id];
-      // shortcut: this tab only, until pins have a spec
-      sessionStorage.setItem(pinKey(email), JSON.stringify(next));
-      return next;
-    });
+  async function togglePin(id: string) {
+    const item = items.find((entry) => entry.id === id);
+    if (!item) return;
+    const pinned = !item.pinned;
+    setItems((current) =>
+      current.map((entry) => (entry.id === id ? { ...entry, pinned } : entry)),
+    );
+    await setPinAction(id, pinned);
+  }
+
+  function visible(rows: DeskApplication[]): DeskApplication[] {
+    if (filter === "since") return rows.filter((item) => item.fresh);
+    if (filter === "pinned") return rows.filter((item) => item.pinned);
+    if (filter.startsWith("cycle:")) {
+      const cycle = filter.slice("cycle:".length);
+      return rows.filter((item) => item.cycle === cycle);
+    }
+    return rows;
   }
 
   const sheetOpen = open || reviewOpen;
-  const reviewSaved = Boolean(saved[reviewPrompt.id]);
+  const nothingPinned =
+    showList &&
+    items.length > 0 &&
+    items.every((item) => !item.pinned) &&
+    !sheetOpen &&
+    !stayNotice;
 
   return (
     <div className={sheetOpen ? "home with-sheet" : "home"}>
+      <AlertPing pings={desk.pings} />
+      {desk.status === "running" ? <SyncRefresh /> : null}
       <div className="list">
         <header className="home-head">
           <h1>Your applications</h1>
-          {listed ? (
+          {showList ? (
             <div className="head-side">
-              <p className="synced">{syncLine(status)}</p>
-              {home && !reviewOpen ? (
+              <p className="synced">{desk.synced}</p>
+              {!reviewOpen ? (
                 <button
                   ref={openButton}
                   type="button"
@@ -187,35 +206,22 @@ export function ApplicationsDesk({
             </div>
           ) : null}
         </header>
-        {home && entered ? (
-          <p className="notice" role="status">
-            Signed in as {email}. Your applications are already here.
-          </p>
-        ) : null}
-        {home &&
-        pins !== null &&
-        pins.length === 0 &&
-        !entered &&
-        !sheetOpen &&
-        !reviewSaved &&
-        review !== "recognized" ? (
-          <p className="notice">Nothing is pinned.</p>
-        ) : null}
-        {home && review === "recognized" ? (
+        {nothingPinned ? <p className="notice">Nothing is pinned.</p> : null}
+        {desk.notice && !stayNotice ? (
           <p className="notice pine" role="status">
-            {recognizedNotice}
+            {desk.notice}
           </p>
         ) : null}
-        {home && saved[reviewPrompt.id]?.kind === "stay" && prompt ? (
+        {stayNotice ? (
           <p className="notice pine" role="status">
-            Not a move. {prompt.company} stays {prompt.stageLabel}.
+            {stayNotice}
           </p>
         ) : null}
-        <SyncStatus status={status} />
-        {listed ? (
+        <SyncStatus status={desk.status} gmailApiUrl={desk.gmailApiUrl} />
+        {showList ? (
           <>
             <nav className="filters" aria-label="Filters">
-              {filters.map((item) => (
+              {filterButtons(items).map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -229,42 +235,39 @@ export function ApplicationsDesk({
                 </button>
               ))}
             </nav>
+            {filter.startsWith("cycle:") && visible(items).length === 0 ? (
+              <p className="notice">Nothing in this cycle.</p>
+            ) : null}
             <ul className="rows">
-              {visibleApplications(rows, filter, pinned).map((application) => (
+              {visible(items).map((application) => (
                 <ApplicationRow
                   key={application.id}
                   application={application}
-                  pinned={pinned.includes(application.id)}
-                  onPin={() => togglePin(application.id)}
+                  pinned={application.pinned}
+                  onPin={() => void togglePin(application.id)}
                   onReview={
-                    home &&
-                    !reviewOpen &&
-                    saves !== null &&
-                    application.id === reviewPrompt.id &&
-                    application.stageUnchanged
+                    !reviewOpen && application.needsReview
                       ? () => {
                           setOpen(false);
-                          setIndex(stageIndex(reviewPrompt.suggested));
+                          setIndex(stageIndex(application.stage));
                           setReviewOpen(true);
                         }
                       : undefined
                   }
-                  reviewRef={
-                    application.id === reviewPrompt.id
-                      ? reviewButton
-                      : undefined
-                  }
+                  reviewRef={application.needsReview ? reviewButton : undefined}
                 />
               ))}
             </ul>
           </>
         ) : null}
       </div>
-      {open ? <WhatsNew changes={changes} onClose={closeSheet} /> : null}
+      {open ? (
+        <WhatsNew changes={changes} since={desk.since} onClose={closeSheet} />
+      ) : null}
       {reviewOpen && prompt ? (
         <ReviewSheet
           company={prompt.company}
-          excerpt={reviewPrompt.excerpt}
+          excerpt={prompt.excerpt}
           keptLabel={prompt.stageLabel}
           index={index}
           saving={saving}
@@ -274,12 +277,8 @@ export function ApplicationsDesk({
               return (current + step + count) % count;
             })
           }
-          onConfirm={() => {
-            const stage = reviewStages[index];
-            if (!stage) return;
-            writeReview({ kind: "confirm", stage: stage.id });
-          }}
-          onStay={() => writeReview({ kind: "stay" })}
+          onConfirm={() => void writeReview("confirm")}
+          onStay={() => void writeReview("stay")}
         />
       ) : null}
       <style>{`
@@ -423,10 +422,10 @@ export function ApplicationsDesk({
         }
         .stage-word {
           color: var(--espresso);
-          font-size: 20px;
-          font-weight: 600;
-          line-height: 26px;
-          font-variant-numeric: tabular-nums;
+          font-size: 16px;
+          font-weight: 500;
+          line-height: 21px;
+          font-variant-numeric: normal;
         }
         .when { font-variant-numeric: tabular-nums; }
         .source, .review-link {
@@ -527,6 +526,9 @@ export function ApplicationsDesk({
         }
         @media (min-width: 768px) {
           .home.with-sheet { grid-template-columns: minmax(0, 1fr) minmax(16rem, 25rem); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ticks span { height: 8px; }
         }
       `}</style>
     </div>

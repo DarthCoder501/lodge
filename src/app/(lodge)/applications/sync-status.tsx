@@ -1,4 +1,5 @@
-import type { DeskStatus } from "../../../fixtures/applications.ts";
+import { retrySyncAction } from "../actions.ts";
+import type { DeskStatus } from "../../../lodge/store.ts";
 
 const emptyCopy = {
   empty: {
@@ -15,20 +16,13 @@ const emptyCopy = {
   },
 } as const;
 
-export function SyncStatus({ status }: { status: DeskStatus }) {
-  if (status === "loading") {
-    return (
-      <div className="loading" role="status" aria-busy="true">
-        <p className="loading-line">Loading your applications</p>
-        <span className="ticks" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </span>
-      </div>
-    );
-  }
-
+export function SyncStatus({
+  status,
+  gmailApiUrl,
+}: {
+  status: DeskStatus;
+  gmailApiUrl?: string | null;
+}) {
   if (status === "empty" || status === "recognized") {
     const copy = emptyCopy[status];
     return (
@@ -65,12 +59,20 @@ export function SyncStatus({ status }: { status: DeskStatus }) {
     return (
       <>
         <p className="sync-note bad" role="alert">
-          Sync couldn’t finish. Saved applications are unchanged.
+          {gmailApiUrl
+            ? "Sync couldn’t finish. The Gmail API is off for this Google Cloud project. Turn it on, wait a minute, then retry. Saved applications are unchanged."
+            : "Sync couldn’t finish. Saved applications are unchanged."}
         </p>
-        {/* shortcut: fixture control, no provider until sync has a spec */}
-        <button type="button" className="primary">
-          Retry sync
-        </button>
+        {gmailApiUrl ? (
+          <a className="source" href={gmailApiUrl}>
+            Turn on the Gmail API
+          </a>
+        ) : null}
+        <form action={retrySyncAction}>
+          <button type="submit" className="primary">
+            Retry sync
+          </button>
+        </form>
       </>
     );
   }

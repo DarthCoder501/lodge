@@ -1,13 +1,12 @@
-import {
-  changesSince,
-  type ApplicationFixture,
-} from "../../../fixtures/applications.ts";
+import type { DeskApplication } from "../../../lodge/store.ts";
 
 export function WhatsNew({
   changes,
+  since,
   onClose,
 }: {
-  changes: ApplicationFixture[];
+  changes: DeskApplication[];
+  since: string;
   onClose: () => void;
 }) {
   return (
@@ -18,7 +17,7 @@ export function WhatsNew({
           Close
         </button>
       </div>
-      <p className="since">{changesSince}</p>
+      <p className="since">{since}</p>
       <ul className="changes">
         {changes.map((change) => (
           <li key={change.id} className="change">

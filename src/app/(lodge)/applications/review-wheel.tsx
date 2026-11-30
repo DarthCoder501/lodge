@@ -1,25 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type KeyboardEvent } from "react";
-import {
-  parseReviews,
-  reviewStages,
-  type ReviewSave,
-} from "../../../fixtures/applications.ts";
-
-export function reviewKey(email: string) {
-  return `lodge-application-reviews:${email}`;
-}
-
-export function readReviews(email: string): Record<string, ReviewSave> {
-  try {
-    return parseReviews(
-      JSON.parse(sessionStorage.getItem(reviewKey(email)) ?? "{}"),
-    );
-  } catch {
-    return {};
-  }
-}
+import { reviewStages } from "../../../lodge/stages.ts";
 
 export function ReviewSheet({
   company,
@@ -187,12 +169,15 @@ export function ReviewSheet({
           height: 72px;
           background: var(--hearth);
           color: var(--on-hearth);
-          font-size: 28px;
+          font-size: 18px;
           font-weight: 600;
-          line-height: 32px;
+          line-height: 21px;
           cursor: pointer;
         }
-        .review-stop.center .stop-label { font-variant-numeric: tabular-nums; }
+        .review-stop.center .stop-label {
+          font-variant-numeric: tabular-nums;
+          white-space: normal;
+        }
         .review-stop.center:focus-visible, .review-not:focus-visible {
           outline: 2px solid var(--hearth);
           outline-offset: 2px;
