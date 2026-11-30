@@ -1,27 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { disconnectLines, mailboxes } from "../../src/fixtures/mailboxes.ts";
+import { disconnectLines } from "../../src/lodge/copy.ts";
 
 test("disconnect copy names the mailbox that stays", () => {
-  const gmail = mailboxes[0];
-  const outlook = mailboxes[1];
-  assert.ok(gmail);
-  assert.ok(outlook);
-
   assert.equal(
-    disconnectLines(gmail, [outlook]).sheet,
+    disconnectLines("Gmail", ["Outlook"]).sheet,
     "Sync stops. Applications stay. Outlook stays connected.",
   );
   assert.equal(
-    disconnectLines(gmail, [outlook]).done,
+    disconnectLines("Gmail", ["Outlook"]).done,
     "Gmail stopped syncing. Applications stay. Outlook is still connected.",
   );
   assert.equal(
-    disconnectLines(outlook, []).sheet,
+    disconnectLines("Outlook", []).sheet,
     "Sync stops. Applications stay.",
   );
   assert.equal(
-    disconnectLines(outlook, []).done,
+    disconnectLines("Outlook", []).done,
     "Outlook stopped syncing. Applications stay.",
   );
 });

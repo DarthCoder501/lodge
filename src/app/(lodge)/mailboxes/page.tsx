@@ -1,24 +1,12 @@
-import { mailboxStatus } from "../../../fixtures/mailboxes.ts";
 import { requireUser } from "../../../identity/session.ts";
 import { resendVerificationLink } from "../../../identity/verify-email.ts";
+import { mailboxNotice } from "../../../lodge/copy.ts";
+import { ensureSync, listMailboxes } from "../../../lodge/store.ts";
+import { disconnectMailboxAction } from "../actions.ts";
 import { MailboxesDesk } from "./mailbox-sheet.tsx";
 
 function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
-}
-
-function provider(value: string | undefined): "Gmail" | "Outlook" | null {
-  if (value === "gmail") return "Gmail";
-  if (value === "outlook") return "Outlook";
-  return null;
-}
-
-function mailboxId(value: string | undefined) {
-  return value === "gmail" || value === "outlook" ? value : null;
-}
-
-function linkChoice(value: string | undefined): "in" | "off" | null {
-  return value === "in" || value === "off" ? value : null;
 }
 
 async function sendLink() {
@@ -31,16 +19,19 @@ export default async function MailboxesPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    status?: string | string[];
-    connect?: string | string[];
-    disconnect?: string | string[];
-    disconnecting?: string | string[];
-    link?: string | string[];
+    gone?: string | string[];
+    kept?: string | string[];
+    notice?: string | string[];
   }>;
 }) {
   const user = await requireUser();
   const params = await searchParams;
-  const status = mailboxStatus(first(params.status));
+  const unread = first(params.notice) === "unread";
+  const notice = unread
+    ? "Mail was not allowed. Connect again and approve reading it."
+    : mailboxNotice(first(params.gone), first(params.kept));
+  if (user.emailVerified) await ensureSync(user.id);
+  const mailboxes = user.emailVerified ? await listMailboxes(user.id) : [];
 
   return (
     <>
@@ -71,12 +62,9 @@ export default async function MailboxesPage({
         </div>
       ) : (
         <MailboxesDesk
-          email={user.email}
-          status={status}
-          connect={provider(first(params.connect))}
-          disconnectId={mailboxId(first(params.disconnect))}
-          disconnectingId={mailboxId(first(params.disconnecting))}
-          link={linkChoice(first(params.link))}
+          mailboxes={mailboxes}
+          notice={notice}
+          disconnect={disconnectMailboxAction}
         />
       )}
       <style>{`
@@ -85,24 +73,24 @@ export default async function MailboxesPage({
           flex-direction: column;
           align-items: flex-start;
           gap: 16px;
-          max-width: 440px;
         }
         .desk .mail h1 {
           margin: 0;
           color: var(--espresso);
-          font-size: 32px;
+          font-size: 22px;
           font-weight: 600;
-          line-height: 42px;
+          line-height: 29px;
         }
         .gate, .note, .optional, .address, .meta, .loading-line { margin: 0; }
         .gate { color: var(--error-ink); font-size: 16px; line-height: 21px; }
         .note { color: var(--mute); font-size: 16px; line-height: 21px; }
+        .mail > .note { max-width: 65ch; }
         .optional { color: var(--mute); font-size: 14px; line-height: 18px; }
         .optional.held { color: var(--disabled); }
         .rows {
           display: flex;
           flex-direction: column;
-          gap: 16px;
+          gap: 8px;
           width: 100%;
           margin: 0;
           padding: 0;
@@ -128,9 +116,9 @@ export default async function MailboxesPage({
         .identity { flex: 1; min-width: 0; }
         .address {
           color: var(--espresso);
-          font-size: 20px;
-          font-weight: 600;
-          line-height: 26px;
+          font-size: 16px;
+          font-weight: 500;
+          line-height: 21px;
           overflow-wrap: anywhere;
         }
         .meta { color: var(--mute); font-size: 13px; line-height: 17px; }
@@ -178,14 +166,15 @@ export default async function MailboxesPage({
           cursor: pointer;
         }
         .connect {
-          height: 52px;
+          height: 48px;
           padding: 0 16px;
           justify-content: flex-start;
           background: var(--travertine);
           color: var(--espresso);
+          text-decoration: none;
           cursor: pointer;
         }
-        .connect.center { height: 48px; justify-content: center; padding: 0; }
+        .connect.center { justify-content: center; padding: 0; }
         .connect:disabled {
           background: var(--stone);
           color: var(--disabled);
@@ -196,18 +185,24 @@ export default async function MailboxesPage({
           flex-direction: column;
           gap: 12px;
           box-sizing: border-box;
-          padding: 24px 20px;
+          padding: 16px;
           border-radius: 4px;
           background: var(--travertine);
         }
         .empty h2 {
           margin: 0;
           color: var(--espresso);
-          font-size: 28px;
+          font-size: 22px;
           font-weight: 600;
-          line-height: 36px;
+          line-height: 29px;
         }
-        .empty p { margin: 0; color: var(--mute); font-size: 16px; line-height: 21px; }
+        .empty p {
+          margin: 0;
+          max-width: 65ch;
+          color: var(--mute);
+          font-size: 16px;
+          line-height: 21px;
+        }
         .loading { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
         .loading-line { color: var(--mute); font-size: 16px; line-height: 21px; }
         .ticks { display: inline-flex; align-items: center; gap: 4px; height: 14px; }
@@ -227,7 +222,7 @@ export default async function MailboxesPage({
           flex-direction: column;
           align-items: flex-start;
           gap: 16px;
-          width: min(100%, 440px);
+          width: 100%;
           min-width: 0;
         }
         .note.pine { color: var(--pine); }
@@ -287,7 +282,7 @@ export default async function MailboxesPage({
         }
         @media (min-width: 768px) {
           .mail.with-sheet {
-            grid-template-columns: minmax(0, 440px) minmax(16rem, 25rem);
+            grid-template-columns: minmax(0, 1fr) minmax(16rem, 25rem);
             gap: 0;
           }
           .sheet { padding: 0 24px 24px; }
