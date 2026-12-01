@@ -139,7 +139,7 @@ test("the account slab and the alert bolt match their frames", async ({
     deskBackground,
     slabBackground,
     titleColor,
-    quietColor,
+    noteColor,
   ] = await Promise.all([
     send.boundingBox(),
     back.boundingBox(),
@@ -155,7 +155,7 @@ test("the account slab and the alert bolt match their frames", async ({
       .first()
       .evaluate((element) => getComputedStyle(element).color),
     page
-      .locator(".quiet")
+      .locator(".session-end")
       .evaluate((element) => getComputedStyle(element).color),
   ]);
   expect(sendBox).not.toBeNull();
@@ -164,7 +164,30 @@ test("the account slab and the alert bolt match their frames", async ({
   expect(Math.min(backBox!.width, backBox!.height)).toBeGreaterThanOrEqual(24);
   expect(sendBox!.y + sendBox!.height).toBeLessThan(backBox!.y);
   expect(slabBackground).not.toBe(deskBackground);
-  expect(titleColor).not.toBe(quietColor);
+  expect(titleColor).not.toBe(noteColor);
+  const sessionEnd = page.locator(".session-end");
+  await expect(sessionEnd).toHaveText("Ends this session.");
+  await expect(page.locator("main")).not.toContainText("Ends this session.");
+  const [noteSize, noteCursor, noteBox, mailboxBox] = await Promise.all([
+    sessionEnd.evaluate((element) => getComputedStyle(element).fontSize),
+    sessionEnd.evaluate((element) => getComputedStyle(element).cursor),
+    sessionEnd.boundingBox(),
+    page.locator("main a.slab").first().boundingBox(),
+  ]);
+  expect(noteSize).toBe("13px");
+  expect(noteCursor).not.toBe("pointer");
+  expect(noteBox).not.toBeNull();
+  expect(noteBox!.height).toBeLessThan(44);
+  expect(mailboxBox).not.toBeNull();
+  expect(
+    Math.min(mailboxBox!.width, mailboxBox!.height),
+  ).toBeGreaterThanOrEqual(44);
+  await expect(page.locator("main .address")).toHaveCSS("font-size", "16px");
+  await expect(page.locator("main .address")).toHaveCSS("font-weight", "500");
+  const accountWidth = await page
+    .locator(".account")
+    .evaluate((element) => element.getBoundingClientRect().width);
+  expect(accountWidth).toBeGreaterThan(440);
   await expect(page.getByRole("link", { name: /docs/i })).toHaveCount(0);
   await send.click();
   await expect(page.getByText("Not verified")).toBeVisible();
@@ -179,7 +202,7 @@ test("the account slab and the alert bolt match their frames", async ({
   const addressSize = await page
     .locator(".address")
     .evaluate((element) => getComputedStyle(element).fontSize);
-  expect(addressSize).toBe("22px");
+  expect(addressSize).toBe("16px");
 
   await page.goto("/account?alerts=off");
   await expect(
@@ -202,6 +225,10 @@ test("the account slab and the alert bolt match their frames", async ({
     page.getByText("Alerts stay off unless you allow them."),
   ).toBeVisible();
   await expect(page.locator("main .primary")).toHaveCount(1);
+  const openColumn = await page
+    .locator(".account.with-sheet .col")
+    .evaluate((element) => element.getBoundingClientRect().width);
+  expect(openColumn).toBeGreaterThan(440);
   const continueBox = await page
     .getByRole("button", { name: "Continue" })
     .boundingBox();
@@ -243,12 +270,6 @@ test("the account slab and the alert bolt match their frames", async ({
   expect(
     await page.evaluate(() => (window as Window & { __ask?: boolean }).__ask),
   ).toBe(false);
-  expect(
-    await page.evaluate(
-      (key) => localStorage.getItem(key),
-      `lodge-alerts:${email}`,
-    ),
-  ).toBe("on");
   await page.goto("/applications");
   await page.goto("/account");
   await expect(page.getByText("On", { exact: true })).toBeVisible();
@@ -258,12 +279,8 @@ test("the account slab and the alert bolt match their frames", async ({
     .getByRole("button", { name: "On The browser allowed notifications" })
     .click();
   await expect(page.getByText("Off until you turn them on")).toBeVisible();
-  expect(
-    await page.evaluate(
-      (key) => localStorage.getItem(key),
-      `lodge-alerts:${email}`,
-    ),
-  ).toBe("off");
+  await page.goto("/account");
+  await expect(page.getByText("Off until you turn them on")).toBeVisible();
 
   await page.goto("/account?alerts=denied");
   await expect(
@@ -281,12 +298,10 @@ test("the account slab and the alert bolt match their frames", async ({
   await expect(
     page.getByText("The browser blocked notifications"),
   ).toBeVisible();
-  expect(
-    await page.evaluate(
-      (key) => localStorage.getItem(key),
-      `lodge-alerts:${email}`,
-    ),
-  ).toBe("denied");
+  await page.goto("/account");
+  await expect(
+    page.getByText("The browser blocked notifications"),
+  ).toBeVisible();
 
   await page.goto("/account?alerts=pending");
   await expect(page.getByText("Still off")).toBeVisible();

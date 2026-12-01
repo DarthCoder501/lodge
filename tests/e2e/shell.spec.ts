@@ -80,8 +80,36 @@ test("the timber wall stays across the desk and sign out leaves", async ({
     expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(44);
   }
 
+  const signOut = page.getByRole("button", { name: "Sign out" });
+  const emailLine = page.locator(".session");
+  const [signOutBox, emailBox, emailSize, signOutDecoration] =
+    await Promise.all([
+      signOut.boundingBox(),
+      emailLine.boundingBox(),
+      emailLine.evaluate((element) => getComputedStyle(element).fontSize),
+      signOut.evaluate(
+        (element) => getComputedStyle(element).textDecorationLine,
+      ),
+    ]);
+  expect(signOutBox).not.toBeNull();
+  expect(emailBox).not.toBeNull();
+  expect(
+    Math.min(signOutBox!.width, signOutBox!.height),
+  ).toBeGreaterThanOrEqual(44);
+  expect(emailSize).toBe("13px");
+  expect(signOutBox!.y).toBeGreaterThanOrEqual(emailBox!.y + emailBox!.height);
+  expect(signOutDecoration).toContain("underline");
+  const footMargin = await page
+    .locator(".session-foot")
+    .evaluate((element) => getComputedStyle(element).marginTop);
+  expect(Number.parseFloat(footMargin)).toBeGreaterThan(0);
+
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/account");
+  const narrowFoot = await page
+    .locator(".session-foot")
+    .evaluate((element) => getComputedStyle(element).marginTop);
+  expect(Number.parseFloat(narrowFoot)).toBe(0);
   const overflows = await page.evaluate(
     () =>
       document.documentElement.scrollWidth >

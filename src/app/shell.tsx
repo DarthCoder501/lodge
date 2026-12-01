@@ -34,10 +34,12 @@ export function Shell({
             </a>
           ))}
         </nav>
-        <p className="session">{email}</p>
-        <form className="sign-out" action={signOutForm}>
-          <button type="submit">Sign out</button>
-        </form>
+        <div className="session-foot">
+          <p className="session">{email}</p>
+          <form className="sign-out" action={signOutForm}>
+            <button type="submit">Sign out</button>
+          </form>
+        </div>
       </div>
       <main className="desk">{children}</main>
       <style>{`
@@ -55,12 +57,20 @@ export function Shell({
           background: var(--timber);
           color: var(--on-timber);
         }
-        .mark, .session { margin: 0; }
+        .mark, .session, .session-end { margin: 0; }
         .mark { font-size: 1.25rem; font-weight: 600; }
-        .session {
-          color: var(--on-timber-mute);
-          overflow-wrap: anywhere;
+        .session-foot {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 8px;
         }
+        .session, .session-end {
+          color: var(--on-timber-mute);
+          font-size: 13px;
+          padding: 0 0.75rem;
+        }
+        .session { overflow-wrap: anywhere; }
         nav { display: flex; flex-direction: column; gap: 0.5rem; }
         .wall a, .wall button {
           display: flex;
@@ -102,7 +112,7 @@ export function Shell({
         @media (min-width: 768px) {
           .lodge { flex-direction: row; }
           .wall { width: 15rem; flex: none; }
-          .sign-out { margin-top: auto; }
+          .session-foot { margin-top: auto; }
           .desk { padding: 2rem; }
         }
       `}</style>

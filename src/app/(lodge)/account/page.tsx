@@ -1,5 +1,6 @@
 import { requireUser } from "../../../identity/session.ts";
 import { resendVerificationLink } from "../../../identity/verify-email.ts";
+import { alertChoice } from "../../../lodge/store.ts";
 import { AlertBolt, AlertsRow, type AlertView } from "./alert-bolt.tsx";
 
 function first(value: string | string[] | undefined) {
@@ -31,16 +32,17 @@ export default async function AccountPage({
   searchParams: Promise<{ alerts?: string | string[] }>;
 }) {
   const user = await requireUser();
+  const choice = await alertChoice(user.id);
   const view = alertView(first((await searchParams).alerts));
 
   return (
     <>
       {view ? (
-        <AlertBolt email={user.email} view={view} />
+        <AlertBolt view={view} />
       ) : (
         <div className="account">
           <h1>Your account</h1>
-          <div className="slab identity">
+          <div className="slab">
             <span className="inlay" aria-hidden="true" />
             <div className="copy">
               <p className="address">{user.email}</p>
@@ -49,7 +51,6 @@ export default async function AccountPage({
               </p>
             </div>
           </div>
-          <p className="quiet">Ends this session.</p>
           {user.emailVerified ? null : (
             <>
               <p className="note">
@@ -73,7 +74,7 @@ export default async function AccountPage({
               </span>
             </span>
           </a>
-          <AlertsRow email={user.email} />
+          <AlertsRow choice={choice} />
           <a className="back" href="/applications">
             Back to applications
           </a>
@@ -84,22 +85,22 @@ export default async function AccountPage({
           display: flex;
           flex-direction: column;
           align-items: flex-start;
-          gap: 16px;
-          max-width: 440px;
+          gap: 8px;
         }
         .desk .account h1 {
           margin: 0;
           color: var(--espresso);
-          font-size: 32px;
+          font-size: 22px;
           font-weight: 600;
-          line-height: 42px;
+          line-height: 29px;
         }
+        .desk .account > h1 { margin-bottom: 8px; } /* plus the 8px gap, 16px under the title */
         .col {
           display: flex;
           flex-direction: column;
           align-items: flex-start;
           gap: 16px;
-          width: min(100%, 440px);
+          width: 100%;
           min-width: 0;
         }
         .slab {
@@ -108,14 +109,13 @@ export default async function AccountPage({
           gap: 12px;
           box-sizing: border-box;
           width: 100%;
-          min-height: 64px;
           padding: 12px 14px;
           border-radius: 4px;
           background: var(--travertine);
           color: inherit;
           text-decoration: none;
         }
-        .slab.identity { min-height: 80px; }
+        a.slab { min-height: 44px; }
         a.slab .row-title { text-decoration: underline; text-underline-offset: 0.15em; }
         .inlay {
           width: 4px;
@@ -128,15 +128,16 @@ export default async function AccountPage({
         .address, .row-title, .meta, .note, .quiet, .warn, .kicker, .prompt-ask { margin: 0; }
         .address {
           color: var(--espresso);
-          font-size: 22px;
-          font-weight: 600;
-          line-height: 28px;
+          font-size: 16px;
+          font-weight: 500;
+          line-height: 21px;
           overflow-wrap: anywhere;
         }
         .row-title { color: var(--espresso); font-size: 16px; font-weight: 500; line-height: 21px; }
         .meta, .kicker { color: var(--mute); font-size: 13px; line-height: 17px; }
         .quiet { color: var(--mute); font-size: 14px; line-height: 18px; }
         .note { color: var(--mute); font-size: 16px; line-height: 21px; }
+        .account > .note { max-width: 65ch; }
         .warn { color: var(--error-ink); font-size: 16px; line-height: 21px; }
         .account form, .primary { width: 100%; margin: 0; }
         .primary, .bolt, .quiet, .back {
@@ -236,7 +237,7 @@ export default async function AccountPage({
         }
         @media (min-width: 768px) {
           .account.with-sheet {
-            grid-template-columns: minmax(0, 440px) minmax(16rem, 25rem);
+            grid-template-columns: minmax(0, 1fr) minmax(16rem, 25rem);
             gap: 0;
           }
           .sheet { padding: 0 24px 24px; }

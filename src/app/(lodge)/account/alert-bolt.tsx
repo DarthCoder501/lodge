@@ -1,29 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { saveAlertChoiceAction } from "../actions.ts";
 
 export type AlertView = "off" | "on" | "denied" | "ask" | "pending";
 
 type Choice = "off" | "on" | "denied";
-
-// shortcut: this browser only, until alerts have a spec
-function choiceKey(email: string) {
-  return `lodge-alerts:${email}`;
-}
-
-function readChoice(email: string): Choice {
-  try {
-    const value = localStorage.getItem(choiceKey(email));
-    if (value === "on" || value === "denied") return value;
-  } catch {
-    return "off";
-  }
-  return "off";
-}
-
-function writeChoice(email: string, choice: Choice) {
-  localStorage.setItem(choiceKey(email), choice);
-}
 
 const scope =
   "Assessment, interview, a call, or an offer. Not rejections, reviews, or ordinary mail.";
@@ -41,13 +23,7 @@ function boltCopy(view: AlertView) {
   return { title: "Off until you turn them on", meta: "You choose" };
 }
 
-export function AlertsRow({ email }: { email: string }) {
-  const [choice, setChoice] = useState<Choice>("off");
-
-  useEffect(() => {
-    setChoice(readChoice(email));
-  }, [email]);
-
+export function AlertsRow({ choice }: { choice: Choice }) {
   const meta =
     choice === "on"
       ? "On"
@@ -66,13 +42,7 @@ export function AlertsRow({ email }: { email: string }) {
   );
 }
 
-export function AlertBolt({
-  email,
-  view: initial,
-}: {
-  email: string;
-  view: AlertView;
-}) {
+export function AlertBolt({ view: initial }: { view: AlertView }) {
   const [view, setView] = useState(initial);
   const [back, setBack] = useState<Choice>("off");
   const copy = boltCopy(view);
@@ -85,8 +55,8 @@ export function AlertBolt({
     return () => window.removeEventListener("keydown", onKey);
   }, [view, back]);
 
-  function save(choice: Choice) {
-    writeChoice(email, choice);
+  async function save(choice: Choice) {
+    await saveAlertChoiceAction(choice);
     setView(choice);
   }
 
