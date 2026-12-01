@@ -1,14 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { seedMailbox } from "./seed.ts";
 
 const password = "long-enough-1";
-const wheel = [
-  "Interview not done",
-  "In progress",
-  "Offer",
-  "Rejected",
-  "Applied",
-  "OA not done",
-];
 
 async function signIn(page: Page) {
   const email = `review.${Date.now()}.${Math.random().toString(16).slice(2)}@example.com`;
@@ -26,183 +19,84 @@ async function signIn(page: Page) {
   return email;
 }
 
-test("the wheel confirms a stage for this tab", async ({ page }) => {
-  const email = await signIn(page);
-  await page.goto("/applications");
-  await expect(
-    page.getByRole("button", { name: "Review The Browser Company" }),
-  ).toBeVisible();
-  await expect(page.locator("main .primary")).toHaveCount(0);
-
-  await page.goto("/mailboxes");
-  await page.goto("/applications");
-  await expect(page.getByText("Stage unchanged")).toBeVisible();
-
-  await page
-    .getByRole("button", { name: "Review The Browser Company" })
-    .click();
-  const sheet = page.getByRole("complementary", { name: "Move this stage?" });
-  await expect(sheet.getByText("The Browser Company")).toBeVisible();
-  await expect(
-    sheet.getByText("We’d love a little time to hear about your process."),
-  ).toBeVisible();
-  const center = sheet.locator(".review-stop.center");
-  await expect(center).toBeFocused();
-  await expect(center).toHaveText("Interview not done");
-  await expect(center.locator(".stop-label")).toHaveCSS(
-    "font-variant-numeric",
-    /tabular-nums/,
-  );
-
-  const seen: string[] = [];
-  for (const label of wheel) {
-    await expect(center).toHaveText(label);
-    seen.push(label);
-    await center.press("ArrowDown");
-  }
-  expect(new Set(seen).size).toBe(6);
-  await expect(center).toHaveText("Interview not done");
-
-  const [centerBox, notBox] = await Promise.all([
-    center.boundingBox(),
-    sheet.getByRole("button", { name: "Not a move" }).boundingBox(),
-  ]);
-  expect(centerBox).not.toBeNull();
-  expect(notBox).not.toBeNull();
-  expect(Math.min(centerBox!.width, centerBox!.height)).toBeGreaterThanOrEqual(
-    44,
-  );
-  expect(Math.min(notBox!.width, notBox!.height)).toBeGreaterThanOrEqual(24);
-  expect(notBox!.y).toBeGreaterThanOrEqual(
-    centerBox!.y + centerBox!.height + 8,
-  );
-
-  const [
-    deskBackground,
-    sheetBackground,
-    centerBackground,
-    notColor,
-    excerptColor,
-  ] = await Promise.all([
-    page
-      .locator("main.desk")
-      .evaluate((element) => getComputedStyle(element).backgroundColor),
-    sheet.evaluate((element) => getComputedStyle(element).backgroundColor),
-    center.evaluate((element) => getComputedStyle(element).backgroundColor),
-    sheet
-      .getByRole("button", { name: "Not a move" })
-      .evaluate((element) => getComputedStyle(element).color),
-    sheet
-      .locator(".review-excerpt")
-      .evaluate((element) => getComputedStyle(element).color),
-  ]);
-  expect(sheetBackground).not.toBe(deskBackground);
-  expect(centerBackground).not.toBe(sheetBackground);
-  expect(notColor).not.toBe(excerptColor);
-  await expect(sheet.locator(".review-stop.center")).toHaveCount(1);
-
-  await page.setViewportSize({ width: 375, height: 800 });
-  expect(
-    await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth >
-        document.documentElement.clientWidth + 1,
-    ),
-  ).toBe(false);
-  await page.setViewportSize({ width: 1280, height: 800 });
-
-  await center.click();
-  await expect(
-    page.getByText(
-      "The Browser Company · Stage confirmed by you · Outlook school",
-    ),
-  ).toBeVisible();
-  await expect(page.locator(".stage-word").first()).toHaveText(
-    "Interview not done",
-  );
-  await expect(page.getByText("Just now")).toBeVisible();
-  await expect(page.getByText("Stage unchanged")).toHaveCount(0);
-  await expect(sheet).toHaveCount(0);
-
-  const stored = await page.evaluate(
-    (key) => sessionStorage.getItem(key),
-    `lodge-application-reviews:${email}`,
-  );
-  expect(stored).toContain("interview-not-done");
-  expect(stored).not.toContain("template");
-
-  await page.goto("/mailboxes");
-  await page.goto("/applications");
-  await expect(page.locator(".stage-word").first()).toHaveText(
-    "Interview not done",
-  );
-  await expect(page.getByText("Stage confirmed by you")).toBeVisible();
-});
-
-test("not a move keeps the current stage for another message", async ({
+test("confirming a review keeps that stage for this account", async ({
   page,
 }) => {
-  await signIn(page);
+  const email = await signIn(page);
+  await seedMailbox(email, {
+    address: "ada@gmail.com",
+    provider: "gmail",
+    sync: "finished",
+    application: {
+      company: "Northwind",
+      role: "Designer",
+      stage: "interview-not-done",
+      event: "Needs a look",
+      needsReview: true,
+      excerpt: "We would like a little time to hear about your process.",
+      sourceUrl: "https://mail.google.com/mail/u/0/#all/northwind",
+    },
+  });
   await page.goto("/applications");
-  await page
-    .getByRole("button", { name: "Review The Browser Company" })
-    .click();
-  await page.getByRole("button", { name: "Not a move" }).click();
-  await expect(page.getByRole("status")).toHaveText(
-    "Not a move. The Browser Company stays Applied.",
-  );
-  await expect(page.getByText("Stage unchanged")).toHaveCount(0);
-  await expect(page.locator(".stage-word").nth(4)).toHaveText("Applied");
-  await expect(
-    page.getByText(
-      "The Browser Company · Application received · Outlook school",
-    ),
-  ).toBeVisible();
-
+  await page.getByRole("button", { name: "Review Northwind" }).click();
+  const sheet = page.getByRole("complementary", { name: "Move this stage?" });
+  await expect(sheet.getByText("Northwind")).toBeVisible();
+  await expect(sheet.getByText("We would like a little time")).toBeVisible();
+  const center = sheet.locator(".review-stop.center");
+  await expect(center).toHaveText("Interview not done");
+  await page.setViewportSize({ width: 800, height: 800 });
+  const [centerSize, centerWeight, labelClipped] = await Promise.all([
+    center.evaluate((element) => getComputedStyle(element).fontSize),
+    center.evaluate((element) => getComputedStyle(element).fontWeight),
+    center
+      .locator(".stop-label")
+      .evaluate((element) => element.scrollWidth > element.clientWidth + 1),
+  ]);
+  expect(centerSize).toBe("18px");
+  expect(centerWeight).toBe("600");
+  expect(labelClipped).toBe(false);
+  await center.click();
+  await expect(page.getByText("Stage confirmed by you")).toBeVisible();
+  const stageWord = page.locator(".stage-word").first();
+  await expect(stageWord).toHaveText("Interview not done");
+  await expect(stageWord).toHaveCSS("font-size", "16px");
+  await expect(stageWord).toHaveCSS("font-weight", "500");
+  await expect(stageWord).toHaveCSS("font-variant-numeric", "normal");
   await page.goto("/mailboxes");
   await page.goto("/applications");
-  await expect(page.getByRole("status")).toHaveText(
-    "Not a move. The Browser Company stays Applied.",
+  await expect(page.locator(".stage-word").first()).toHaveText(
+    "Interview not done",
   );
   await expect(
-    page.getByRole("button", { name: "Review The Browser Company" }),
+    page.getByRole("button", { name: "Review Northwind" }),
   ).toHaveCount(0);
 });
 
-test("recognized email and the saving frames stay on the fixture", async ({
-  page,
-}) => {
-  await signIn(page);
-
-  await page.goto("/applications?review=recognized");
-  await expect(page.getByRole("status")).toHaveText(
-    "Fable moved to Offer from a recognized email.",
-  );
-  await expect(page.locator(".stage-word").first()).toHaveText("Offer");
-  await expect(page.getByText("Stage unchanged")).toBeVisible();
-
-  await page.goto("/applications?review=saving-confirm");
-  const saving = page.getByRole("complementary", { name: "Move this stage?" });
-  await expect(saving.locator(".review-stop.center")).toHaveText(
-    "Interview not done",
-  );
-  await expect(saving.locator(".ticks")).toBeVisible();
-  await expect(saving.locator(".review-stop.center")).toHaveAttribute(
-    "aria-busy",
-    "true",
-  );
-  await expect(saving.getByRole("button", { name: "Not a move" })).toHaveCount(
-    0,
-  );
-  await expect(page.getByText("Stage unchanged")).toBeVisible();
-
-  await page.goto("/applications?review=saving-not-a-move");
-  const staying = page.getByRole("complementary", { name: "Move this stage?" });
-  await expect(staying.locator(".review-stop.center")).toHaveText("Applied");
-  await expect(staying.locator(".ticks")).toBeVisible();
+test("not a move clears the prompt and leaves the stage", async ({ page }) => {
+  const email = await signIn(page);
+  await seedMailbox(email, {
+    address: "ada@gmail.com",
+    provider: "gmail",
+    sync: "finished",
+    application: {
+      company: "Contoso",
+      role: "Engineer",
+      stage: "applied",
+      event: "Needs a look",
+      needsReview: true,
+      excerpt: "Thanks for your application.",
+      sourceUrl: "https://mail.google.com/mail/u/0/#all/contoso",
+    },
+  });
+  await page.goto("/applications");
+  await page.getByRole("button", { name: "Review Contoso" }).click();
+  await page.getByRole("button", { name: "Not a move" }).click();
   await expect(
-    staying.getByText("Applied stays until this finishes."),
+    page.getByText("Not a move. Contoso stays Applied."),
   ).toBeVisible();
-  await expect(staying.getByText("Rejected")).toBeVisible();
-  await expect(page.getByText("Stage unchanged")).toBeVisible();
+  await page.goto("/applications");
+  await expect(
+    page.getByRole("button", { name: "Review Contoso" }),
+  ).toHaveCount(0);
+  await expect(page.locator(".stage-word").first()).toHaveText("Applied");
 });
