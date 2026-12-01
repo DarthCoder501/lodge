@@ -8,7 +8,7 @@ A signed-in person can put mail into Lodge on this machine without a public inbo
 
 This module accepts a parsed message, or one `.eml` file. It dedupes by `Message-ID`. A recognized message sets an application through the same path `sync` already uses. An older message does not replace a newer stage.
 
-`outlook-backfill` is a later module. It will call this one. This spec does not open Outlook, does not read the open Outlook tab, and does not store a mailbox password.
+`outlook-backfill` ships in this same pass. It reads the Outlook tab the person already has open, keeps mail from 2026-08-04 onward, and calls this module. It does not store a mailbox password. Messages may arrive in any order.
 
 ### Contract
 
@@ -42,6 +42,11 @@ interface Inbound {
     mailboxAddress: string
     raw: string
   }): Promise<{ stored: number; skipped: number }>
+  copyOutlookPass(input: {
+    accountId: string
+    mailboxAddress: string
+    messages: InboundMessage[]
+  }): Promise<{ stored: number; skipped: number }>
 }
 ```
 
@@ -50,6 +55,8 @@ interface Inbound {
 `ingestMessage` stores the message once per account per `messageId`. A second call with the same id returns `stored: false` and does not change the application.
 
 `applicationId` is set when the existing classifier keeps the message. When the classifier rejects it, the id is still stored for dedupe and `applicationId` is null.
+
+`copyOutlookPass` keeps a message when its `at` is 2026-08-04 00:00 in America/New_York or later, and the classifier keeps it. Anything earlier, or anything the classifier rejects, is skipped and not stored.
 
 `ingestEml` reads one RFC 822 message. When that message has `message/rfc822` parts, or parts whose filename ends in `.eml`, each of those parts is its own message. The outer message is also ingested when it has its own `Message-ID` and is not only a wrapper of those parts. More than 50 messages in one file fails the call and stores none of them.
 
@@ -151,15 +158,16 @@ The success criteria are the required cases. A change to parse, dedupe, or the r
 - A message whose `Date` is older than the application's current `occurred_at` does not change the stage.
 - The inbound mailbox row has a null refresh token. A sync run does not call Google or Microsoft for it.
 - No test and no ingest path calls Postmark, Mailgun, Resend, Gmail, or Microsoft.
+- `copyOutlookPass` stores an application message dated 2026-08-04 and does not store a message dated 2026-08-03. A message the classifier rejects is not stored by the pass.
 
 ## Decisions
 
-Waiting for approval:
+Approved:
 
 - The reserved address is `u{accountId}@localhost` until a domain exists.
 - One `.eml` may contain at most 50 messages. Over that, the file is rejected and nothing from it is stored.
 - There is no provider and no new package.
-- The Outlook pass starts at 2026-08-04. That date belongs to `outlook-backfill`, which is not built from this spec.
+- The Outlook pass starts at 2026-08-04 and is part of this delivery.
 
 ## Open Questions
 

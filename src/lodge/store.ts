@@ -185,6 +185,15 @@ export async function beginSync(mailboxId: string): Promise<string | null> {
   }
 }
 
+export async function applyCopiedMessage(
+  accountId: string,
+  mailboxId: string,
+  message: MailMessage,
+  mailboxAddress: string,
+): Promise<void> {
+  await applyMessage(accountId, mailboxId, message, mailboxAddress);
+}
+
 async function applyMessage(
   accountId: string,
   mailboxId: string,

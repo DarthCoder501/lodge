@@ -1,5 +1,6 @@
 import { requireUser } from "../../../identity/session.ts";
 import { resendVerificationLink } from "../../../identity/verify-email.ts";
+import { reserveAddress } from "../../../lodge/inbound.ts";
 import { alertChoice } from "../../../lodge/store.ts";
 import { AlertBolt, AlertsRow, type AlertView } from "./alert-bolt.tsx";
 
@@ -33,6 +34,7 @@ export default async function AccountPage({
 }) {
   const user = await requireUser();
   const choice = await alertChoice(user.id);
+  const reserved = await reserveAddress(user.id);
   const view = alertView(first((await searchParams).alerts));
 
   return (
@@ -48,6 +50,15 @@ export default async function AccountPage({
               <p className="address">{user.email}</p>
               <p className="meta">
                 {user.emailVerified ? "Verified" : "Not verified"}
+              </p>
+            </div>
+          </div>
+          <div className="slab">
+            <span className="inlay" aria-hidden="true" />
+            <div className="copy">
+              <p className="row-title">{reserved.display}</p>
+              <p className="meta">
+                Reserved. This address does not receive mail yet.
               </p>
             </div>
           </div>

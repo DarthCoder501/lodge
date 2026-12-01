@@ -89,6 +89,22 @@ async function verify(page: Page, email: string) {
   ).toBeVisible();
 }
 
+test("the account page shows the reserved inbound address", async ({ page }) => {
+  const email = `inbound.${Date.now()}@example.com`;
+  await createAndSignIn(page, email);
+  await page.goto("/account");
+  const reserved = page.getByText(/^u\d+@localhost$/);
+  await expect(reserved).toBeVisible();
+  await expect(
+    page.getByText("Reserved. This address does not receive mail yet."),
+  ).toBeVisible();
+  const box = await reserved.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(16);
+  await expect(page.locator("main .primary")).toHaveCount(1);
+  await expect(page.locator("main .address")).toHaveText(email);
+});
+
 test("the account slab and the alert bolt match their frames", async ({
   page,
 }) => {
@@ -196,6 +212,10 @@ test("the account slab and the alert bolt match their frames", async ({
   await page.goto("/account");
   await expect(page.locator("main .address")).toHaveText(email);
   await expect(page.getByText("Verified")).toBeVisible();
+  await expect(
+    page.getByText("Reserved. This address does not receive mail yet."),
+  ).toBeVisible();
+  await expect(page.getByText(/^u\d+@localhost$/)).toBeVisible();
   await expect(page.getByText("Gmail and Outlook")).toBeVisible();
   await expect(page.getByText("A link is with")).toHaveCount(0);
   await expect(page.locator("main .primary")).toHaveCount(0);
