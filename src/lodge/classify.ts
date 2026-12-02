@@ -80,7 +80,7 @@ const templates: {
     stage: "rejected",
     event: "Decision received",
     test: (text) =>
-      /not moving forward|we regret|regret to inform|not selected|unsuccessful|will not be moving|decided not to proceed/i.test(
+      /not moving forward|we regret|regret to inform|not selected|unsuccessful|will not be moving|decided not to proceed|other candidates|not be proceeding|will not be proceeding|no longer (?:under )?consideration|position has been filled/i.test(
         text,
       ),
   },
@@ -88,7 +88,7 @@ const templates: {
     stage: "offer",
     event: "Offer received",
     test: (text) =>
-      /\bjob offer\b|\boffer letter\b|\bpleased to offer\b|\boffer (?:deadline|decision|extended)\b|\boffer awaiting\b|\boffer we extended\b/i.test(
+      /\bjob offer\b|\boffer letter\b|\boffer of employment\b|\bcongratulations on your offer\b|\bpleased to (?:offer|extend)\b|\boffer (?:deadline|decision|extended)\b|\boffer awaiting\b|\boffer we extended\b/i.test(
         text,
       ) ||
       (/\byour offer\b|\boffer\b/i.test(text) &&
@@ -137,18 +137,49 @@ function orgLabel(domain: string): string {
   return host[0] ?? "";
 }
 
-function companyName(fromAddress: string, text: string): string {
+function employerInText(text: string): string {
   const named = text.match(/^([A-Z][^:\n]{1,40}?)\s+Careers:/);
   if (named?.[1]) return named[1].trim();
+  const applied = text.match(
+    /\b(?:applying|applied) to ([A-Z][A-Za-z0-9&.'’ -]{1,50}?)(?:!|,|\.|\n|$)/,
+  );
+  if (applied?.[1] && !/^the\b/i.test(applied[1])) return applied[1].trim();
+  const interest = text.match(
+    /\binterest in ([A-Z][A-Za-z0-9&. ]{1,40}?)(?:!|\.|,|\n|$)/,
+  );
+  return interest?.[1]?.trim() ?? "";
+}
+
+function atsDomain(domain: string, host: string): boolean {
+  return (
+    atsHosts.has(host) ||
+    /greenhouse|myworkday|lever|icims|smartrecruiters|workday/.test(domain)
+  );
+}
+
+function companyName(fromAddress: string, text: string): string {
   const domain = fromAddress.split("@")[1]?.toLowerCase() ?? "";
+  if (domain.includes("wellsfargo") || /\bWells Fargo\b/.test(text)) return "Wells Fargo";
+  if (domain.includes("capitalone") || /\bCapital One\b/.test(text)) return "Capital One";
+  if (domain.includes("johndeere")) return "John Deere";
+  if (domain.includes("loreal")) return "L'Oréal";
   const host = orgLabel(domain);
-  if (!host || personalDomains.has(domain)) return "";
-  if (atsHosts.has(host)) {
-    const employer = text.match(
-      /\binterest in ([A-Z][A-Za-z0-9&. ]{1,40}?)(?:!|\.|,|\n|$)/,
-    );
-    if (employer?.[1]) return employer[1].trim();
+  if (atsDomain(domain, host)) {
+    const employer = employerInText(text);
+    if (employer) return employer;
+    if (/\bFidelity\b/.test(text)) return "Fidelity";
+    const local = fromAddress.split("@")[0] ?? "";
+    if (local && !/no-?reply|notification|do-?not-?reply|workday/i.test(local) && local.length > 2) {
+      return local === local.toUpperCase()
+        ? local
+        : local.slice(0, 1).toUpperCase() + local.slice(1);
+    }
   }
+  const named = text.match(/^([A-Z][^:\n]{1,40}?)\s+Careers:/);
+  if (named?.[1]) return named[1].trim();
+  if (domain.includes("wellsfargo")) return "Wells Fargo";
+  if (domain.includes("capitalone")) return "Capital One";
+  if (!host || personalDomains.has(domain)) return "";
   if (host.length <= 3) return host.toUpperCase();
   return host.slice(0, 1).toUpperCase() + host.slice(1);
 }

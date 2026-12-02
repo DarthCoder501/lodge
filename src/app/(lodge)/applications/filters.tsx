@@ -6,6 +6,7 @@ import type { Desk, DeskApplication } from "../../../lodge/store.ts";
 import { reviewStages, stageIndex } from "../../../lodge/stages.ts";
 import {
   confirmStageAction,
+  deleteApplicationAction,
   keepStageAction,
   setPinAction,
 } from "../actions.ts";
@@ -49,12 +50,12 @@ function cycleRank(label: string): number {
   return Number(match[2]) * 10 + season;
 }
 
-function filterButtons(items: DeskApplication[]) {
+function cycleButtons(items: DeskApplication[]) {
   const cycles = [
     ...new Set(items.flatMap((item) => (item.cycle ? [item.cycle] : []))),
   ].sort((a, b) => cycleRank(a) - cycleRank(b));
   return [
-    { id: "all", label: "All" },
+    { id: "all", label: "All cycles" },
     ...cycles.map((cycle) => ({ id: `cycle:${cycle}`, label: cycle })),
     { id: "since", label: "Since last visit" },
     { id: "pinned", label: "Pinned" },
@@ -73,7 +74,8 @@ function listed(status: Desk["status"], count: number) {
 
 export function ApplicationsDesk({ desk }: { desk: Desk }) {
   const [items, setItems] = useState(desk.items);
-  const [filter, setFilter] = useState("all");
+  const [stageFilter, setStageFilter] = useState("all");
+  const [cycleFilter, setCycleFilter] = useState("all");
   const [open, setOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [saving, setSaving] = useState<"confirm" | "stay" | null>(null);
@@ -162,13 +164,22 @@ export function ApplicationsDesk({ desk }: { desk: Desk }) {
   }
 
   function visible(rows: DeskApplication[]): DeskApplication[] {
-    if (filter === "since") return rows.filter((item) => item.fresh);
-    if (filter === "pinned") return rows.filter((item) => item.pinned);
-    if (filter.startsWith("cycle:")) {
-      const cycle = filter.slice("cycle:".length);
-      return rows.filter((item) => item.cycle === cycle);
+    let next = rows;
+    if (stageFilter !== "all") {
+      next = next.filter((item) => item.stage === stageFilter);
     }
-    return rows;
+    if (cycleFilter === "since") return next.filter((item) => item.fresh);
+    if (cycleFilter === "pinned") return next.filter((item) => item.pinned);
+    if (cycleFilter.startsWith("cycle:")) {
+      const cycle = cycleFilter.slice("cycle:".length);
+      return next.filter((item) => item.cycle === cycle);
+    }
+    return next;
+  }
+
+  async function remove(id: string) {
+    setItems((current) => current.filter((entry) => entry.id !== id));
+    await deleteApplicationAction(id);
   }
 
   const sheetOpen = open || reviewOpen;
@@ -220,23 +231,51 @@ export function ApplicationsDesk({ desk }: { desk: Desk }) {
         <SyncStatus status={desk.status} gmailApiUrl={desk.gmailApiUrl} />
         {showList ? (
           <>
-            <nav className="filters" aria-label="Filters">
-              {filterButtons(items).map((item) => (
+            <nav className="filters" aria-label="Stage">
+              <button
+                type="button"
+                aria-current={stageFilter === "all" ? "true" : undefined}
+                onClick={() => setStageFilter("all")}
+              >
+                All stages
+                {stageFilter === "all" ? (
+                  <span className="tick" aria-hidden="true" />
+                ) : null}
+              </button>
+              {reviewStages.map((stage) => (
                 <button
-                  key={item.id}
+                  key={stage.id}
                   type="button"
-                  aria-current={filter === item.id ? "true" : undefined}
-                  onClick={() => setFilter(item.id)}
+                  aria-current={stageFilter === stage.id ? "true" : undefined}
+                  onClick={() => setStageFilter(stage.id)}
                 >
-                  {item.label}
-                  {filter === item.id ? (
+                  {stage.label}
+                  {stageFilter === stage.id ? (
                     <span className="tick" aria-hidden="true" />
                   ) : null}
                 </button>
               ))}
             </nav>
-            {filter.startsWith("cycle:") && visible(items).length === 0 ? (
+            <nav className="filters" aria-label="Cycle">
+              {cycleButtons(items).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={cycleFilter === item.id ? "true" : undefined}
+                  onClick={() => setCycleFilter(item.id)}
+                >
+                  {item.label}
+                  {cycleFilter === item.id ? (
+                    <span className="tick" aria-hidden="true" />
+                  ) : null}
+                </button>
+              ))}
+            </nav>
+            {cycleFilter.startsWith("cycle:") && visible(items).length === 0 ? (
               <p className="notice">Nothing in this cycle.</p>
+            ) : null}
+            {stageFilter !== "all" && visible(items).length === 0 ? (
+              <p className="notice">Nothing in this stage.</p>
             ) : null}
             <ul className="rows">
               {visible(items).map((application) => (
@@ -245,6 +284,7 @@ export function ApplicationsDesk({ desk }: { desk: Desk }) {
                   application={application}
                   pinned={application.pinned}
                   onPin={() => void togglePin(application.id)}
+                  onDelete={() => void remove(application.id)}
                   onReview={
                     !reviewOpen && application.needsReview
                       ? () => {
@@ -407,8 +447,9 @@ export function ApplicationsDesk({ desk }: { desk: Desk }) {
           flex-direction: column;
           gap: 2px;
         }
-        .role, .meta, .unchanged, .stage-word, .when, .who { margin: 0; }
-        .role, .who { color: var(--espresso); font-size: 16px; line-height: 21px; }
+        .company, .role, .meta, .unchanged, .stage-word, .when, .who { margin: 0; }
+        .company { color: var(--espresso); font-size: 16px; font-weight: 600; line-height: 21px; }
+        .role, .who { color: var(--espresso); font-size: 16px; line-height: 21px; font-weight: 400; }
         .who { font-size: 14px; line-height: 18px; }
         .row.fresh .role { font-weight: 600; }
         .meta, .when { color: var(--mute); font-size: 13px; line-height: 17px; }
@@ -443,7 +484,21 @@ export function ApplicationsDesk({ desk }: { desk: Desk }) {
           text-decoration: none;
           cursor: pointer;
         }
-        .source:focus-visible, .review-link:focus-visible {
+        .delete {
+          display: inline-flex;
+          align-items: center;
+          min-height: 24px;
+          padding: 0;
+          border: 0;
+          background: transparent;
+          color: var(--mute);
+          font: inherit;
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 18px;
+          cursor: pointer;
+        }
+        .source:focus-visible, .review-link:focus-visible, .delete:focus-visible {
           outline: 2px solid var(--hearth);
           outline-offset: 2px;
         }

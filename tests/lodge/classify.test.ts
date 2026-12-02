@@ -163,6 +163,51 @@ test("a season in either order and an employer in the subject are kept", () => {
   assert.equal(fall?.cycle, "Fall 2026");
 });
 
+test("an applicant tracker names the employer in the subject", () => {
+  const row = classifyMail(
+    message(
+      "Thank you for applying to Oscar Health!",
+      "We received your application for Software Engineering Intern.",
+      "no-reply@us.greenhouse-mail.io",
+    ),
+  );
+  assert.equal(row?.company, "Oscar Health");
+  assert.equal(row?.stage, "applied");
+});
+
+test("Capital One and Wells Fargo offer letters are offers", () => {
+  const wells = classifyMail(
+    message(
+      "Wells Fargo - Offer Letter to Review",
+      "Congratulations! We are pleased to confirm our offer of employment with Wells Fargo.",
+      "recruiting@wellsfargo.com",
+    ),
+  );
+  assert.equal(wells?.company, "Wells Fargo");
+  assert.equal(wells?.stage, "offer");
+  const capital = classifyMail(
+    message(
+      "Review your offer letter from Capital One",
+      "Congratulations on your offer!",
+      "recruiting@capitalone.com",
+    ),
+  );
+  assert.equal(capital?.company, "Capital One");
+  assert.equal(capital?.stage, "offer");
+});
+
+test("a screening rejection is rejected", () => {
+  const row = classifyMail(
+    message(
+      "Your application to Northwind",
+      "We regret to inform you that we will be moving forward with other candidates.",
+      "jobs@northwind.com",
+    ),
+  );
+  assert.equal(row?.stage, "rejected");
+  assert.equal(row?.company, "Northwind");
+});
+
 test("a named season becomes the cycle filter", () => {
   const row = classifyMail(
     message(

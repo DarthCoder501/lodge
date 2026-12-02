@@ -1,6 +1,11 @@
 import { query } from "../identity/db.ts";
 import { classifyMail, type MailMessage } from "./classify.ts";
-import { gmailApiEnableUrl, GmailApiDisabled, readInbox } from "./mail.ts";
+import {
+  gmailApiEnableUrl,
+  GmailApiDisabled,
+  messageLink,
+  readInbox,
+} from "./mail.ts";
 import {
   isMailProvider,
   isPositiveStage,
@@ -183,6 +188,15 @@ export async function beginSync(mailboxId: string): Promise<string | null> {
     if (uniqueViolation(error)) return null;
     throw error;
   }
+}
+
+export async function applyCopiedMessage(
+  accountId: string,
+  mailboxId: string,
+  message: MailMessage,
+  mailboxAddress: string,
+): Promise<void> {
+  await applyMessage(accountId, mailboxId, message, mailboxAddress);
 }
 
 async function applyMessage(
@@ -560,7 +574,7 @@ export async function loadDesk(accountId: string): Promise<Desk> {
       event: row.event,
       mailbox: `${providerLabel(row.provider)} · ${row.address}`,
       time: whenLabel(occurred),
-      sourceUrl: row.source_url,
+      sourceUrl: messageLink(row.source_url),
       fresh: !seenAt || found.getTime() > seenAt.getTime(),
       pinned: row.pinned,
       needsReview: row.needs_review,
@@ -692,6 +706,20 @@ export async function keepStage(
     `update lodge.applications
      set needs_review = false
      where id = $1::bigint and account_id = $2::bigint`,
+    [applicationId, accountId],
+  );
+}
+
+export async function dismissApplication(
+  accountId: string,
+  applicationId: string,
+): Promise<void> {
+  await query(
+    `update lodge.applications
+     set dismissed = true
+     where id = $1::bigint
+       and account_id = $2::bigint
+       and dismissed = false`,
     [applicationId, accountId],
   );
 }

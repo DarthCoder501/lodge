@@ -5,12 +5,14 @@ export function ApplicationRow({
   application,
   pinned,
   onPin,
+  onDelete,
   onReview,
   reviewRef,
 }: {
   application: DeskApplication;
   pinned: boolean;
   onPin: () => void;
+  onDelete: () => void;
   onReview?: () => void;
   reviewRef?: Ref<HTMLButtonElement>;
 }) {
@@ -27,17 +29,9 @@ export function ApplicationRow({
         <span className="pin-mark" aria-hidden="true" />
       </button>
       <div className="identity">
+        <p className="company">{application.company}</p>
         <p className="role">{application.role}</p>
-        <p className="meta">
-          {[
-            application.company,
-            application.cycle,
-            application.event,
-            application.mailbox,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
+        {application.cycle ? <p className="meta">{application.cycle}</p> : null}
         {application.needsReview ? (
           <p className="unchanged">Stage unchanged</p>
         ) : null}
@@ -60,10 +54,20 @@ export function ApplicationRow({
       <a
         className="source"
         href={application.sourceUrl}
+        target="_blank"
+        rel="noopener noreferrer"
         aria-label={`Source for ${application.company}`}
       >
         Source
       </a>
+      <button
+        type="button"
+        className="delete"
+        aria-label={`Delete ${application.company}`}
+        onClick={onDelete}
+      >
+        Delete
+      </button>
     </li>
   );
 }
