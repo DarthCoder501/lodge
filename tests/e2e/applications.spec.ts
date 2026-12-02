@@ -184,7 +184,7 @@ test("stage filters and delete keep company, role, and stage apart", async ({
   await expect(source).toHaveAttribute("target", "_blank");
   await expect(source).toHaveAttribute(
     "href",
-    "https://outlook.cloud.microsoft/mail/id/northwind",
+    "https://outlook.office.com/mail/deeplink/read/northwind",
   );
   await page.getByRole("button", { name: "All stages", exact: true }).click();
   await page.getByRole("button", { name: "Delete Northwind" }).click();

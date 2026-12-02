@@ -1,6 +1,11 @@
 import { query } from "../identity/db.ts";
 import { classifyMail, type MailMessage } from "./classify.ts";
-import { gmailApiEnableUrl, GmailApiDisabled, readInbox } from "./mail.ts";
+import {
+  gmailApiEnableUrl,
+  GmailApiDisabled,
+  messageLink,
+  readInbox,
+} from "./mail.ts";
 import {
   isMailProvider,
   isPositiveStage,
@@ -569,7 +574,7 @@ export async function loadDesk(accountId: string): Promise<Desk> {
       event: row.event,
       mailbox: `${providerLabel(row.provider)} · ${row.address}`,
       time: whenLabel(occurred),
-      sourceUrl: row.source_url,
+      sourceUrl: messageLink(row.source_url),
       fresh: !seenAt || found.getTime() > seenAt.getTime(),
       pinned: row.pinned,
       needsReview: row.needs_review,

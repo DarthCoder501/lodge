@@ -203,6 +203,16 @@ async function microsoftAccessToken(refreshToken: string): Promise<string> {
   return token.access_token;
 }
 
+// A click on /mail/id/ or /mail/0/inbox/id/ lands on the mailbox home.
+// /mail/deeplink/read/ keeps the message id.
+export function messageLink(url: string): string {
+  const match = url.match(
+    /^https:\/\/outlook\.(?:cloud\.microsoft|office(?:365)?\.com)\/mail\/(?:deeplink\/read\/|0\/(?:inbox\/)?id\/|id\/)([^?#]+)/,
+  );
+  if (!match?.[1]) return url;
+  return `https://outlook.office.com/mail/deeplink/read/${match[1]}`;
+}
+
 type OutlookItem = {
   id?: string;
   subject?: string;
@@ -223,7 +233,7 @@ function outlookMessage(item: OutlookItem): MailMessage | null {
     fromAddress: item.from?.emailAddress?.address ?? "",
     subject: item.subject ?? "",
     snippet: item.bodyPreview ?? "",
-    url: item.webLink ?? "https://outlook.office.com/mail/",
+    url: messageLink(item.webLink ?? "https://outlook.office.com/mail/"),
     at: Number.isNaN(at.getTime()) ? new Date() : at,
   };
 }

@@ -3,6 +3,7 @@ import { IdentityError } from "../identity/errors.ts";
 import { assertCanConnectMailbox } from "../identity/mailbox-gate.ts";
 import type { LoginProvider } from "../identity/types.ts";
 import { classifyMail, type MailMessage } from "./classify.ts";
+import { messageLink } from "./mail.ts";
 import { applyCopiedMessage } from "./store.ts";
 
 export type InboundMessage = {
@@ -64,9 +65,11 @@ export async function ingestMessage(input: {
     throw new IdentityError("VALIDATION_ERROR", "Enter the mailbox address");
   }
   const mailboxId = await mailboxFor(input.accountId, mailboxAddress);
-  const url = input.message.url.startsWith("https://")
-    ? input.message.url
-    : outlookMessageUrl;
+  const url = messageLink(
+    input.message.url.startsWith("https://")
+      ? input.message.url
+      : outlookMessageUrl,
+  );
   const inserted = await query<{ message_id: string }>(
     `insert into lodge.inbound_messages (account_id, message_id, mailbox_id)
      values ($1::bigint, $2, $3::bigint)

@@ -7,6 +7,7 @@ import { IdentityError } from "../../src/identity/errors.ts";
 import { signInWithProvider } from "../../src/identity/provider-sign-in.ts";
 import { signOut } from "../../src/identity/session.ts";
 import { signUpWithPassword } from "../../src/identity/sign-up.ts";
+import { messageLink } from "../../src/lodge/mail.ts";
 import {
   copyOutlookPass,
   ingestEml,
@@ -100,6 +101,19 @@ after(async () => {
 beforeEach(async () => {
   await signOut();
   await removePeople();
+});
+
+test("an outlook source link keeps the message id in the inbox path", () => {
+  assert.equal(
+    messageLink(
+      "https://outlook.cloud.microsoft/mail/id/AAQk%2Babc%3D?q=offer",
+    ),
+    "https://outlook.office.com/mail/deeplink/read/AAQk%2Babc%3D",
+  );
+  assert.equal(
+    messageLink("https://mail.google.com/mail/u/0/#all/x"),
+    "https://mail.google.com/mail/u/0/#all/x",
+  );
 });
 
 test("reserves one localhost address per account", async () => {

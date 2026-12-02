@@ -10,7 +10,7 @@ This module accepts a parsed message, or one `.eml` file. It dedupes by `Message
 
 `outlook-backfill` ships in this same pass. It reads the Outlook tab the person already has open, from 2026-08-04 through the day it runs, and calls this module. It copies applications, rejections, and offers. A rejection after an application sets the stage to rejected. An offer sets the stage to offer. It does not store a mailbox password. Messages may arrive in any order.
 
-The applications list shows company, role, and stage as separate text. Each stage has a filter, and each cycle has a filter. Source opens that exact message in a new tab. Delete removes a row that is not an application.
+The applications list shows company, role, and stage as separate text. Each stage has a filter, and each cycle has a filter. Source opens that exact message in a new tab. An Outlook link uses `/mail/deeplink/read/` so the new tab stays on the message. Delete removes a row that is not an application.
 
 ### Contract
 
