@@ -8,7 +8,9 @@ A signed-in person can put mail into Lodge on this machine without a public inbo
 
 This module accepts a parsed message, or one `.eml` file. It dedupes by `Message-ID`. A recognized message sets an application through the same path `sync` already uses. An older message does not replace a newer stage.
 
-`outlook-backfill` ships in this same pass. It reads the Outlook tab the person already has open, keeps mail from 2026-08-04 onward, and calls this module. It does not store a mailbox password. Messages may arrive in any order.
+`outlook-backfill` ships in this same pass. It reads the Outlook tab the person already has open, from 2026-08-04 through the day it runs, and calls this module. It copies applications, rejections, and offers. A rejection after an application sets the stage to rejected. An offer sets the stage to offer. It does not store a mailbox password. Messages may arrive in any order.
+
+The applications list shows company, role, and stage as separate text. Each stage has a filter, and each cycle has a filter. Source opens that exact message in a new tab. Delete removes a row that is not an application.
 
 ### Contract
 
@@ -159,6 +161,10 @@ The success criteria are the required cases. A change to parse, dedupe, or the r
 - The inbound mailbox row has a null refresh token. A sync run does not call Google or Microsoft for it.
 - No test and no ingest path calls Postmark, Mailgun, Resend, Gmail, or Microsoft.
 - `copyOutlookPass` stores an application message dated 2026-08-04 and does not store a message dated 2026-08-03. A message the classifier rejects is not stored by the pass.
+- A later rejection on the same application sets the stage to rejected. A later offer sets the stage to offer.
+- Source is the message URL and opens in a new tab.
+- Delete hides that row from the signed-in account only.
+- The stage filter and the cycle filter can both be on. Company, role, and stage are separate text.
 
 ## Decisions
 

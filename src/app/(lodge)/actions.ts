@@ -11,6 +11,7 @@ import {
   listMailboxes,
   retrySync,
   saveAlertChoice,
+  dismissApplication,
   setPin,
 } from "../../lodge/store.ts";
 
@@ -45,6 +46,12 @@ export async function keepStageAction(id: string): Promise<void> {
   const user = await requireUser();
   if (!/^\d+$/.test(id)) return;
   await keepStage(user.id, id);
+}
+
+export async function deleteApplicationAction(id: string): Promise<void> {
+  const user = await requireUser();
+  if (!/^\d+$/.test(id)) return;
+  await dismissApplication(user.id, id);
 }
 
 export async function setPinAction(id: string, pinned: boolean): Promise<void> {

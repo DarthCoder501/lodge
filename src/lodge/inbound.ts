@@ -64,6 +64,9 @@ export async function ingestMessage(input: {
     throw new IdentityError("VALIDATION_ERROR", "Enter the mailbox address");
   }
   const mailboxId = await mailboxFor(input.accountId, mailboxAddress);
+  const url = input.message.url.startsWith("https://")
+    ? input.message.url
+    : outlookMessageUrl;
   const inserted = await query<{ message_id: string }>(
     `insert into lodge.inbound_messages (account_id, message_id, mailbox_id)
      values ($1::bigint, $2, $3::bigint)
@@ -71,10 +74,17 @@ export async function ingestMessage(input: {
      returning message_id`,
     [input.accountId, messageId, mailboxId],
   );
-  if (!inserted[0]) return { stored: false, applicationId: null };
-  const url = input.message.url.startsWith("https://")
-    ? input.message.url
-    : outlookMessageUrl;
+  if (!inserted[0]) {
+    if (url.includes("/id/") || url.includes("mail.google.com")) {
+      await query(
+        `update lodge.applications
+         set source_url = $3
+         where account_id = $1::bigint and message_id = $2`,
+        [input.accountId, messageId, url],
+      );
+    }
+    return { stored: false, applicationId: null };
+  }
   const mail: MailMessage = {
     id: messageId,
     fromName: input.message.fromName,

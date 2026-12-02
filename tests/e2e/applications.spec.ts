@@ -63,15 +63,16 @@ test("a saved application can be pinned and opened from its source", async ({
     },
   });
   await page.goto("/applications");
-  await expect(
-    page.getByText("Northwind · Offer received · Gmail · ada@gmail.com"),
-  ).toBeVisible();
+  await expect(page.getByText("Northwind", { exact: true })).toBeVisible();
+  await expect(page.getByText("Designer", { exact: true })).toBeVisible();
+  await expect(page.locator(".stage-word")).toHaveText("Offer");
   await expect(page.getByText("Nothing is pinned.")).toBeVisible();
   const source = page.getByRole("link", { name: "Source for Northwind" });
   await expect(source).toHaveAttribute(
     "href",
     "https://mail.google.com/mail/u/0/#all/northwind",
   );
+  await expect(source).toHaveAttribute("target", "_blank");
   await page.getByRole("button", { name: "Pin Northwind" }).click();
   await page.goto("/mailboxes");
   await page.goto("/applications");
@@ -122,7 +123,7 @@ test("a cycle filter shows that season and hides the rest", async ({
   await cycle.click();
   await expect(page.getByText("Intern Data Scientist")).toBeVisible();
   await expect(page.getByText("Designer")).toHaveCount(0);
-  await page.getByRole("button", { name: "All" }).click();
+  await page.getByRole("button", { name: "All cycles", exact: true }).click();
   await expect(page.getByText("Designer")).toBeVisible();
   await page.setViewportSize({ width: 375, height: 800 });
   expect(
@@ -132,4 +133,61 @@ test("a cycle filter shows that season and hides the rest", async ({
         document.documentElement.clientWidth + 1,
     ),
   ).toBe(false);
+});
+
+test("stage filters and delete keep company, role, and stage apart", async ({
+  page,
+}) => {
+  const email = await signIn(page);
+  await seedMailbox(email, {
+    address: "ada@gmail.com",
+    provider: "gmail",
+    sync: "finished",
+    application: {
+      company: "Northwind",
+      role: "Designer",
+      stage: "offer",
+      event: "Offer received",
+      sourceUrl: "https://outlook.cloud.microsoft/mail/id/northwind",
+      cycle: "Summer 2027",
+    },
+  });
+  await seedMailbox(email, {
+    address: "ada@gmail.com",
+    provider: "gmail",
+    sync: "finished",
+    application: {
+      company: "Fable",
+      role: "Writer",
+      stage: "rejected",
+      event: "Decision received",
+      sourceUrl: "https://outlook.cloud.microsoft/mail/id/fable",
+      cycle: "Fall 2026",
+    },
+  });
+  await page.goto("/applications");
+  const rejected = page.getByRole("button", { name: "Rejected", exact: true });
+  await expect(rejected).toBeVisible();
+  const rejectedBox = await rejected.boundingBox();
+  expect(rejectedBox).not.toBeNull();
+  expect(Math.min(rejectedBox!.width, rejectedBox!.height)).toBeGreaterThanOrEqual(
+    24,
+  );
+  await rejected.click();
+  await expect(page.getByText("Fable", { exact: true })).toBeVisible();
+  await expect(page.getByText("Writer", { exact: true })).toBeVisible();
+  await expect(page.getByText("Designer")).toHaveCount(0);
+  await page.getByRole("button", { name: "Offer", exact: true }).click();
+  await expect(page.getByText("Designer", { exact: true })).toBeVisible();
+  await expect(page.getByText("Fable", { exact: true })).toHaveCount(0);
+  const source = page.getByRole("link", { name: "Source for Northwind" });
+  await expect(source).toHaveAttribute("target", "_blank");
+  await expect(source).toHaveAttribute(
+    "href",
+    "https://outlook.cloud.microsoft/mail/id/northwind",
+  );
+  await page.getByRole("button", { name: "All stages", exact: true }).click();
+  await page.getByRole("button", { name: "Delete Northwind" }).click();
+  await expect(page.getByText("Northwind", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Fable", { exact: true })).toBeVisible();
 });

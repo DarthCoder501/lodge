@@ -705,6 +705,20 @@ export async function keepStage(
   );
 }
 
+export async function dismissApplication(
+  accountId: string,
+  applicationId: string,
+): Promise<void> {
+  await query(
+    `update lodge.applications
+     set dismissed = true
+     where id = $1::bigint
+       and account_id = $2::bigint
+       and dismissed = false`,
+    [applicationId, accountId],
+  );
+}
+
 export async function setPin(
   accountId: string,
   applicationId: string,
