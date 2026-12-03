@@ -40,6 +40,51 @@ async function withDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
   }
 }
 
+export async function seedMilestone(
+  email: string,
+  company: string,
+  milestone: {
+    messageId: string;
+    kind: string;
+    occurredAt: string;
+    label?: string | null;
+    statedRound?: number | null;
+  },
+): Promise<void> {
+  await withDb(async (client) => {
+    const accounts = await client.query<{ id: string }>(
+      "select id::text as id from identity.accounts where email = $1",
+      [email.toLowerCase()],
+    );
+    const accountId = accounts.rows[0]?.id;
+    if (!accountId) throw new Error(`No account for ${email}`);
+    const applications = await client.query<{ id: string; mailbox_id: string }>(
+      `select id::text as id, mailbox_id::text as mailbox_id
+       from lodge.applications
+       where account_id = $1::bigint and company = $2`,
+      [accountId, company],
+    );
+    const application = applications.rows[0];
+    if (!application) throw new Error(`No application ${company}`);
+    await client.query(
+      `insert into lodge.milestones (
+         account_id, application_id, mailbox_id, message_id, kind,
+         stated_round, label, repeat_existing, occurred_at
+       ) values ($1::bigint, $2::bigint, $3::bigint, $4, $5, $6, $7, false, $8)`,
+      [
+        accountId,
+        application.id,
+        application.mailbox_id,
+        milestone.messageId,
+        milestone.kind,
+        milestone.statedRound ?? null,
+        milestone.label ?? null,
+        milestone.occurredAt,
+      ],
+    );
+  });
+}
+
 export async function seedMailbox(
   email: string,
   input: {

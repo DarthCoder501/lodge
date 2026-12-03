@@ -32,6 +32,7 @@ export function ApplicationRow({
         <p className="company">{application.company}</p>
         <p className="role">{application.role}</p>
         {application.cycle ? <p className="meta">{application.cycle}</p> : null}
+        {application.note ? <p className="round-note">{application.note}</p> : null}
         {application.needsReview ? (
           <p className="unchanged">Stage unchanged</p>
         ) : null}

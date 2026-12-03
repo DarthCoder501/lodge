@@ -447,7 +447,8 @@ export function ApplicationsDesk({ desk }: { desk: Desk }) {
           flex-direction: column;
           gap: 2px;
         }
-        .company, .role, .meta, .unchanged, .stage-word, .when, .who { margin: 0; }
+        .company, .role, .meta, .round-note, .unchanged, .stage-word, .when, .who { margin: 0; }
+        .round-note { color: var(--espresso); font-size: 14px; line-height: 18px; }
         .company { color: var(--espresso); font-size: 16px; font-weight: 600; line-height: 21px; }
         .role, .who { color: var(--espresso); font-size: 16px; line-height: 21px; font-weight: 400; }
         .who { font-size: 14px; line-height: 18px; }
