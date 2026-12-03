@@ -6,6 +6,7 @@ import { signOutForm } from "./sign-in/actions.ts";
 
 const links = [
   { href: "/applications", label: "Applications" },
+  { href: "/stats", label: "Stats" },
   { href: "/mailboxes", label: "Mailboxes" },
   { href: "/account", label: "Account" },
 ] as const;

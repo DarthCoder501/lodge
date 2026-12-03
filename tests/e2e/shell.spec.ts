@@ -19,7 +19,7 @@ async function createAndSignIn(page: Page, email: string) {
 test("a signed-out request for a lodge route goes to sign in", async ({
   page,
 }) => {
-  for (const path of ["/applications", "/mailboxes", "/account"]) {
+  for (const path of ["/applications", "/stats", "/mailboxes", "/account"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/sign-in$/);
     await expect(
@@ -44,6 +44,7 @@ test("the timber wall stays across the desk and sign out leaves", async ({
 
   const routes = [
     ["/applications", "Applications", "Applications"],
+    ["/stats", "Stats", "Stats"],
     ["/mailboxes", "Mailboxes", "Your mailboxes"],
     ["/account", "Account", "Account"],
   ] as const;

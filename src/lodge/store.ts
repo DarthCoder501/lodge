@@ -1,6 +1,22 @@
 import { query } from "../identity/db.ts";
 import { classifyMail, type MailMessage } from "./classify.ts";
 import {
+  milestoneForConfirmedStage,
+  milestoneForMail,
+  roundNote,
+  sequenceMilestones,
+  snapshotFromSignals,
+  type MilestoneSignal,
+  type StatsSnapshot,
+} from "./stats.ts";
+import {
+  aliasDuplicate,
+  companiesMatch,
+  dropReason,
+  planTracker,
+  type TrackerInput,
+} from "./tracker.ts";
+import {
   gmailApiEnableUrl,
   GmailApiDisabled,
   messageLink,
@@ -39,6 +55,7 @@ export type DeskApplication = {
   needsReview: boolean;
   excerpt: string;
   cycle: string | null;
+  note: string | null;
 };
 
 export type DeskStatus =
@@ -190,6 +207,88 @@ export async function beginSync(mailboxId: string): Promise<string | null> {
   }
 }
 
+function storedSignal(row: {
+  message_id: string;
+  kind: string;
+  stated_round: number | null;
+  label: string | null;
+  repeat_existing: boolean;
+  occurred_at: Date | string;
+}): MilestoneSignal | null {
+  if (
+    row.kind !== "submitted" &&
+    row.kind !== "oa" &&
+    row.kind !== "interview" &&
+    row.kind !== "onsite" &&
+    row.kind !== "superday" &&
+    row.kind !== "final" &&
+    row.kind !== "offer" &&
+    row.kind !== "rejected"
+  ) {
+    return null;
+  }
+  const label =
+    row.label === "interview" ||
+    row.label === "onsite" ||
+    row.label === "superday" ||
+    row.label === "final"
+      ? row.label
+      : null;
+  return {
+    kind: row.kind,
+    statedRound: row.stated_round,
+    label,
+    repeatExisting: row.repeat_existing,
+    occurredAt: new Date(row.occurred_at).toISOString(),
+    messageId: row.message_id,
+  };
+}
+
+async function saveMilestone(input: {
+  accountId: string;
+  applicationId: string;
+  mailboxId: string;
+  message: MailMessage;
+  stage: ApplicationStage;
+}): Promise<void> {
+  const signal = milestoneForMail(
+    `${input.message.subject}\n${input.message.snippet}`,
+    input.message.at.toISOString(),
+    input.message.id,
+    input.stage,
+  );
+  if (!signal) return;
+  await query(
+    `insert into lodge.milestones (
+       account_id, application_id, mailbox_id, message_id, kind,
+       stated_round, label, repeat_existing, occurred_at
+     ) values (
+       $1::bigint, $2::bigint, $3::bigint, $4, $5, $6, $7, $8, $9
+     )
+     on conflict (mailbox_id, message_id) do update
+       -- A later message can add a round. It does not wipe a round already stored.
+       set kind = excluded.kind,
+           stated_round = excluded.stated_round,
+           label = excluded.label,
+           repeat_existing = excluded.repeat_existing,
+           occurred_at = excluded.occurred_at
+       where lodge.milestones.label is null and excluded.label is not null
+          or lodge.milestones.stated_round is null and excluded.stated_round is not null
+          or (lodge.milestones.kind = 'submitted' and excluded.kind <> 'submitted')`,
+    [
+      input.accountId,
+      input.applicationId,
+      input.mailboxId,
+      input.message.id,
+      signal.kind,
+      signal.statedRound,
+      signal.label,
+      signal.repeatExisting,
+      signal.occurredAt,
+    ],
+  );
+}
+
 export async function applyCopiedMessage(
   accountId: string,
   mailboxId: string,
@@ -212,6 +311,15 @@ async function applyMessage(
     [mailboxId, message.id],
   );
   if (seen[0]) {
+    if (classified) {
+      await saveMilestone({
+        accountId,
+        applicationId: seen[0].id,
+        mailboxId,
+        message,
+        stage: classified.stage,
+      });
+    }
     if (!classified) {
       await query(
         `update lodge.applications
@@ -280,13 +388,14 @@ async function applyMessage(
   }
   const cycle = classified.cycle ?? "";
   if (!current) {
-    await query(
+    const created = await query<{ id: string }>(
       `insert into lodge.applications (
          account_id, mailbox_id, company, role, dedupe, stage, event,
          source_url, excerpt, message_id, needs_review, occurred_at, cycle
        ) values (
          $1::bigint, $2::bigint, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
-       )`,
+       )
+       returning id::text as id`,
       [
         accountId,
         mailboxId,
@@ -303,8 +412,25 @@ async function applyMessage(
         cycle,
       ],
     );
+    const createdId = created[0]?.id;
+    if (createdId) {
+      await saveMilestone({
+        accountId,
+        applicationId: createdId,
+        mailboxId,
+        message,
+        stage: classified.stage,
+      });
+    }
     return;
   }
+  await saveMilestone({
+    accountId,
+    applicationId: current.id,
+    mailboxId,
+    message,
+    stage: classified.stage,
+  });
   if (current.dismissed && classified.needsReview) return;
   if (!current.needs_review && classified.needsReview) return;
   const newer = message.at.getTime() >= new Date(current.occurred_at).getTime();
@@ -526,7 +652,49 @@ function whenLabel(value: Date): string {
   });
 }
 
+async function backfillStoredMilestones(accountId: string): Promise<void> {
+  const rows = await query<{
+    id: string;
+    mailbox_id: string;
+    message_id: string;
+    stage: string;
+    event: string;
+    excerpt: string;
+    occurred_at: Date | string;
+  }>(
+    `select a.id::text as id, a.mailbox_id::text as mailbox_id, a.message_id,
+            a.stage, a.event, a.excerpt, a.occurred_at
+     from lodge.applications a
+     where a.account_id = $1::bigint
+       and a.dismissed = false
+       and not exists (
+         select 1 from lodge.milestones m
+         where m.mailbox_id = a.mailbox_id and m.message_id = a.message_id
+       )`,
+    [accountId],
+  );
+  for (const row of rows) {
+    if (!isStage(row.stage)) continue;
+    await saveMilestone({
+      accountId,
+      applicationId: row.id,
+      mailboxId: row.mailbox_id,
+      stage: row.stage,
+      message: {
+        id: row.message_id,
+        fromName: "",
+        fromAddress: "",
+        subject: row.event,
+        snippet: row.excerpt,
+        url: "https://mail.google.com/",
+        at: new Date(row.occurred_at),
+      },
+    });
+  }
+}
+
 export async function loadDesk(accountId: string): Promise<Desk> {
+  await backfillStoredMilestones(accountId);
   const seen = await query<{ seen_at: Date | string }>(
     `select seen_at from lodge.visits where account_id = $1::bigint`,
     [accountId],
@@ -560,6 +728,29 @@ export async function loadDesk(accountId: string): Promise<Desk> {
      order by a.occurred_at desc, a.id desc`,
     [accountId],
   );
+  const milestones = await query<{
+    application_id: string;
+    message_id: string;
+    kind: string;
+    stated_round: number | null;
+    label: string | null;
+    repeat_existing: boolean;
+    occurred_at: Date | string;
+  }>(
+    `select application_id::text as application_id, message_id, kind,
+            stated_round, label, repeat_existing, occurred_at
+     from lodge.milestones
+     where account_id = $1::bigint`,
+    [accountId],
+  );
+  const byApplication = new Map<string, MilestoneSignal[]>();
+  for (const milestone of milestones) {
+    const signal = storedSignal(milestone);
+    if (!signal) continue;
+    const group = byApplication.get(milestone.application_id) ?? [];
+    group.push(signal);
+    byApplication.set(milestone.application_id, group);
+  }
   const items: DeskApplication[] = [];
   for (const row of rows) {
     if (!isStage(row.stage) || !isMailProvider(row.provider)) continue;
@@ -580,6 +771,7 @@ export async function loadDesk(accountId: string): Promise<Desk> {
       needsReview: row.needs_review,
       excerpt: row.excerpt,
       cycle: row.cycle || null,
+      note: roundNote(sequenceMilestones(byApplication.get(row.id) ?? [])),
     });
   }
 
@@ -685,7 +877,7 @@ export async function confirmStage(
   applicationId: string,
   stage: ApplicationStage,
 ): Promise<void> {
-  await query(
+  const updated = await query<{ mailbox_id: string }>(
     `update lodge.applications
      set stage = $3,
          event = 'Stage confirmed by you',
@@ -693,8 +885,80 @@ export async function confirmStage(
          occurred_at = now()
      where id = $1::bigint
        and account_id = $2::bigint
-       and dismissed = false`,
+       and dismissed = false
+     returning mailbox_id::text as mailbox_id`,
     [applicationId, accountId, stage],
+  );
+  const mailboxId = updated[0]?.mailbox_id;
+  const signal = milestoneForConfirmedStage(stage);
+  if (!mailboxId || !signal) return;
+  const existing = await query<{ id: string }>(
+    `select id::text as id from lodge.milestones
+     where application_id = $1::bigint and kind = $2`,
+    [applicationId, signal.kind],
+  );
+  if (existing[0]) return;
+  await query(
+    `insert into lodge.milestones (
+       account_id, application_id, mailbox_id, message_id, kind,
+       stated_round, label, repeat_existing, occurred_at
+     ) values (
+       $1::bigint, $2::bigint, $3::bigint, $4, $5, $6, $7, false, now()
+     )
+     on conflict (mailbox_id, message_id) do nothing`,
+    [
+      accountId,
+      applicationId,
+      mailboxId,
+      `confirmed:${applicationId}:${signal.kind}`,
+      signal.kind,
+      signal.statedRound,
+      signal.label,
+    ],
+  );
+}
+
+export async function loadStats(accountId: string): Promise<StatsSnapshot> {
+  await backfillStoredMilestones(accountId);
+  const applications = await query<{
+    id: string;
+    cycle: string;
+    dismissed: boolean;
+  }>(
+    `select id::text as id, cycle, dismissed
+     from lodge.applications
+     where account_id = $1::bigint`,
+    [accountId],
+  );
+  const milestones = await query<{
+    application_id: string;
+    message_id: string;
+    kind: string;
+    stated_round: number | null;
+    label: string | null;
+    repeat_existing: boolean;
+    occurred_at: Date | string;
+  }>(
+    `select application_id::text as application_id, message_id, kind,
+            stated_round, label, repeat_existing, occurred_at
+     from lodge.milestones
+     where account_id = $1::bigint`,
+    [accountId],
+  );
+  const byApplication = new Map<string, MilestoneSignal[]>();
+  for (const milestone of milestones) {
+    const signal = storedSignal(milestone);
+    if (!signal) continue;
+    const group = byApplication.get(milestone.application_id) ?? [];
+    group.push(signal);
+    byApplication.set(milestone.application_id, group);
+  }
+  return snapshotFromSignals(
+    applications.map((application) => ({
+      cycle: application.cycle || null,
+      dismissed: application.dismissed,
+      signals: byApplication.get(application.id) ?? [],
+    })),
   );
 }
 
@@ -722,6 +986,176 @@ export async function dismissApplication(
        and dismissed = false`,
     [applicationId, accountId],
   );
+}
+
+function trackerEvent(stage: ApplicationStage): string {
+  if (stage === "rejected") return "Decision received";
+  if (stage === "oa-not-done") return "Assessment received";
+  if (stage === "interview-not-done") return "Interview invitation";
+  if (stage === "offer") return "Offer received";
+  return "Application received";
+}
+
+function trackerMessageId(company: string, role: string): string {
+  const slug = `${company} ${role}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 160);
+  return `tracker:${slug}`;
+}
+
+export async function importTracker(
+  accountId: string,
+  rows: TrackerInput[],
+  pass = 0,
+): Promise<{ inserted: string[]; retagged: number; dismissed: string[] }> {
+  const mailboxes = await query<{ id: string }>(
+    `select id::text as id
+     from lodge.mailboxes
+     where account_id = $1::bigint and disconnected_at is null
+     order by case when provider = 'outlook' then 0 else 1 end, id
+     limit 1`,
+    [accountId],
+  );
+  const mailboxId = mailboxes[0]?.id;
+  if (!mailboxId) return { inserted: [], retagged: 0, dismissed: [] };
+  const stored = await query<{
+    id: string;
+    company: string;
+    role: string;
+    excerpt: string;
+    stage: string;
+    mailbox_id: string;
+  }>(
+    `select id::text as id, company, role, excerpt, stage, mailbox_id::text as mailbox_id
+     from lodge.applications
+     where account_id = $1::bigint and dismissed = false`,
+    [accountId],
+  );
+  const plan = planTracker(rows, stored);
+  for (const change of plan.retag) {
+    await query(
+      `update lodge.applications
+       set cycle = $3
+       where id = $1::bigint and account_id = $2::bigint`,
+      [change.id, accountId, change.cycle],
+    );
+  }
+  const inserted: string[] = [];
+  for (const item of plan.insert) {
+    const messageId = trackerMessageId(item.row.company, item.row.role);
+    let created: { id: string }[] = [];
+    try {
+      created = await query<{ id: string }>(
+        `insert into lodge.applications (
+           account_id, mailbox_id, company, role, dedupe, stage, event,
+           source_url, excerpt, message_id, needs_review, occurred_at, cycle
+         ) values (
+           $1::bigint, $2::bigint, $3, $4, $5, $6, $7, '', $8, $9, false, $10, 'Summer 2027'
+         )
+         on conflict (account_id, dedupe) do nothing
+         returning id::text as id`,
+        [
+          accountId,
+          mailboxId,
+          item.row.company,
+          item.row.role.slice(0, 180),
+          `${item.row.company.toLowerCase()}|${item.row.role.toLowerCase()}`,
+          item.stage,
+          trackerEvent(item.stage),
+          item.row.notes.slice(0, 280),
+          messageId,
+          item.at,
+        ],
+      );
+    } catch (error) {
+      if (!uniqueViolation(error)) throw error;
+    }
+    const createdId = created[0]?.id;
+    if (!createdId) continue;
+    await saveMilestone({
+      accountId,
+      applicationId: createdId,
+      mailboxId,
+      stage: item.stage,
+      message: {
+        id: messageId,
+        fromName: "",
+        fromAddress: "",
+        subject: item.row.subject,
+        snippet: item.row.notes,
+        url: "",
+        at: new Date(item.at),
+      },
+    });
+    inserted.push(item.row.company);
+  }
+  const dismissed: string[] = [];
+  const fresh = await query<{
+    id: string;
+    company: string;
+    role: string;
+    excerpt: string;
+    stage: string;
+  }>(
+    `select id::text as id, company, role, excerpt, stage
+     from lodge.applications
+     where account_id = $1::bigint and dismissed = false`,
+    [accountId],
+  );
+  for (const row of fresh) {
+    const reason = dropReason(row.excerpt);
+    const duplicate = aliasDuplicate(row.company, fresh);
+    if (!reason && !duplicate) continue;
+    if (reason === "assessment already belongs to another application") {
+      const host = fresh.find(
+        (other) =>
+          other.id !== row.id &&
+          row.excerpt.toLowerCase().includes(other.company.toLowerCase()),
+      );
+      if (host) {
+        await query(
+          `update lodge.milestones
+           set application_id = $2::bigint
+           where application_id = $1::bigint and account_id = $3::bigint`,
+          [row.id, host.id, accountId],
+        );
+      }
+    }
+    if (duplicate && row.stage === "rejected") {
+      const kept = fresh.find(
+        (other) =>
+          other.id !== row.id &&
+          other.stage === "applied" &&
+          companiesMatch(row.company, other.company),
+      );
+      if (kept) {
+        await query(
+          `update lodge.applications
+           set stage = 'rejected', event = 'Decision received'
+           where id = $1::bigint and account_id = $2::bigint`,
+          [kept.id, accountId],
+        );
+      }
+    }
+    await query(
+      `update lodge.applications
+       set dismissed = true
+       where id = $1::bigint and account_id = $2::bigint`,
+      [row.id, accountId],
+    );
+    dismissed.push(row.company);
+  }
+  if (pass === 0 && dismissed.length > 0) {
+    const follow = await importTracker(accountId, rows, 1);
+    return {
+      inserted: [...inserted, ...follow.inserted],
+      retagged: plan.retag.length + follow.retagged,
+      dismissed: [...dismissed, ...follow.dismissed],
+    };
+  }
+  return { inserted, retagged: plan.retag.length, dismissed };
 }
 
 export async function setPin(

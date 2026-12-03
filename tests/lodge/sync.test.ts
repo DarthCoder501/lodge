@@ -268,3 +268,50 @@ test("a refresh token on sign-in stores that inbox and no token does not", async
   });
   assert.equal((await listMailboxes(plain.id)).length, 0);
 });
+
+test("an older OA stays a milestone after a newer rejection", async () => {
+  const user = await signInWithProvider({
+    provider: "google",
+    email: owner,
+    linkAsMailbox: false,
+  });
+  const mailboxId = await connectMailbox({
+    accountId: user.id,
+    address: "ada@gmail.com",
+    provider: "gmail",
+    refreshToken: "refresh-token",
+  });
+  const runId = await beginSync(mailboxId);
+  assert.ok(runId);
+  await finishSync(runId, async () => [
+    {
+      id: "oa-old",
+      fromName: "Hiring",
+      fromAddress: "jobs@acme.com",
+      subject: "Complete your online assessment",
+      snippet: "The coding challenge is ready",
+      url: "https://mail.google.com/mail/u/0/#all/oa-old",
+      at: new Date("2026-08-01T00:00:00Z"),
+    },
+    {
+      id: "no-new",
+      fromName: "Hiring",
+      fromAddress: "jobs@acme.com",
+      subject: "Update on your application",
+      snippet: "We regret to inform you that we are moving forward with other candidates",
+      url: "https://mail.google.com/mail/u/0/#all/no-new",
+      at: new Date("2026-09-01T00:00:00Z"),
+    },
+  ]);
+  const kinds = await query<{ kind: string }>(
+    `select kind from lodge.milestones where account_id = $1::bigint order by occurred_at`,
+    [user.id],
+  );
+  assert.deepEqual(
+    kinds.map((row) => row.kind),
+    ["oa", "rejected"],
+  );
+  const desk = await loadDesk(user.id);
+  assert.equal(desk.items[0]?.stage, "rejected");
+  assert.equal(desk.items[0]?.note, null);
+});
