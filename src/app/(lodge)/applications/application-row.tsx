@@ -52,15 +52,17 @@ export function ApplicationRow({
           Review
         </button>
       ) : null}
-      <a
-        className="source"
-        href={application.sourceUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={`Source for ${application.company}`}
-      >
-        Source
-      </a>
+      {application.sourceUrl ? (
+        <a
+          className="source"
+          href={application.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Source for ${application.company}`}
+        >
+          Source
+        </a>
+      ) : null}
       <button
         type="button"
         className="delete"
